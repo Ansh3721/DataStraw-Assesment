@@ -80,7 +80,7 @@ if (!(Test-Path .env)) { Copy-Item .env.example .env }
 npm run dev
 ```
 
-The Vite app runs at `http://localhost:5173` and calls `http://localhost:3000/api` by default. Set `VITE_API_BASE_URL` in `Frontend/.env` to override the API base URL during local development. Start the backend separately; ensure its `FRONTEND_ORIGINS` includes the frontend origin. The frontend currently provides dashboard summaries, roster generation and review, validation/publish controls, grouped conflict explanations, guarded manual assignment changes, team directory search, leave submission/review, availability exceptions, and basic creation of brands, processes, workstreams, coverage requirements, and employee-to-workstream assignments. Existing employee, brand, process, and workstream editing/deactivation and authentication are not part of this phase.
+The Vite app runs at `http://localhost:5173` and calls `http://localhost:3000/api` by default. On localhost during development, set `VITE_API_BASE_URL` in `Frontend/.env` to override the API base URL. Start the backend separately; ensure its `FRONTEND_ORIGINS` includes the frontend origin. The frontend currently provides dashboard summaries, roster generation and review, validation/publish controls, grouped conflict explanations, guarded manual assignment changes, team directory search, leave submission/review, availability exceptions, and basic creation of brands, processes, workstreams, coverage requirements, and employee-to-workstream assignments. Existing employee, brand, process, and workstream editing/deactivation and authentication are not part of this phase.
 
 ### Deploying frontend and backend as Vercel services
 

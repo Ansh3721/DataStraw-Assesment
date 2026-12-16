@@ -1,4 +1,7 @@
-const API_BASE_URL = (import.meta.env.DEV
+const isLocalDevelopmentHost = typeof window !== 'undefined'
+  && ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname);
+
+const API_BASE_URL = (import.meta.env.DEV && isLocalDevelopmentHost
   ? (import.meta.env.VITE_API_BASE_URL || 'http://localhost:3000/api')
   : '/api')
   .replace(/\/+$/, '');
