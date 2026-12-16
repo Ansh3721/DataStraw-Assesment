@@ -1,8 +1,8 @@
 # Smart Roster Management System
 
-## Current delivery: Phases 1–4
+## Current delivery: Phases 1–4 and Phase 5 authentication
 
-The database foundation, Express CRUD API, deterministic monthly roster generator, reusable validator, guarded draft edits, and React roster-planning interface are implemented. Authentication and deployment hardening remain future phases.
+The database foundation, Express CRUD API, deterministic monthly roster generator, reusable validator, guarded draft edits, and React roster-planning interface are implemented. Phase 5 now adds self-hosted manager/employee authentication and an employee self-service portal; end-to-end testing, security review, and production rollout remain.
 
 ### Architecture and implementation plan
 
@@ -14,7 +14,7 @@ Work is divided into these phases:
 2. **Backend (implemented):** Express app, validated REST routes, CRUD services, centralized errors, and API tests.
 3. **Scheduling (implemented):** deterministic generation, coverage/conflict validation, revalidation after configuration changes, and guarded manual edits.
 4. **Frontend (MVP implemented):** dashboard, team directory, leave and availability workflows, monthly roster views, conflict review, draft edits, and publishing.
-5. **Hardening and deployment:** authentication, end-to-end testing, security review, and deployment.
+5. **Hardening and deployment (in progress):** manager/employee authentication, employee schedule and leave self-service, end-to-end testing, security review, and deployment.
 
 ## Data model
 
@@ -44,7 +44,7 @@ All schedule dates use PostgreSQL `DATE` columns. The seed uses UTC date constru
 - Node.js 20 or newer
 - npm
 - A PostgreSQL database. Neon is the intended hosted option.
-- The API currently has no authentication. Do not expose it publicly until manager authentication and authorization are implemented.
+- Operational API routes require a manager or employee session. The health endpoint remains public; employee access is limited to the signed-in employee's published assignments and leave requests.
 
 ## Install and configure
 
@@ -80,15 +80,15 @@ if (!(Test-Path .env)) { Copy-Item .env.example .env }
 npm run dev
 ```
 
-The Vite app runs at `http://localhost:5173` and calls `http://localhost:3000/api` by default. On localhost during development, set `VITE_API_BASE_URL` in `Frontend/.env` to override the API base URL. Start the backend separately; ensure its `FRONTEND_ORIGINS` includes the frontend origin. The frontend currently provides dashboard summaries, roster generation and review, validation/publish controls, grouped conflict explanations, guarded manual assignment changes, team directory search, leave submission/review, availability exceptions, and basic creation of brands, processes, workstreams, coverage requirements, and employee-to-workstream assignments. Existing employee, brand, process, and workstream editing/deactivation and authentication are not part of this phase.
+The Vite app runs at `http://localhost:5173` and calls `http://localhost:3000/api` by default. On localhost during development, set `VITE_API_BASE_URL` in `Frontend/.env` to override the API base URL. Start the backend separately; ensure its `FRONTEND_ORIGINS` includes the frontend origin. The manager workspace provides dashboard summaries, roster generation and review, validation/publish controls, grouped conflict explanations, guarded manual assignment changes, team directory search and account provisioning, leave review, availability exceptions, and scheduling configuration. Employee sign-in opens a self-service view of published work assignments and the employee's own leave requests. Existing employee, brand, process, and workstream editing/deactivation remain outside this phase.
 
 ### Deploying frontend and backend as Vercel services
 
 The root `vercel.json` defines two Vercel services in one project. Configure the Vercel project with the repository root as its root directory. The `backend` service receives public traffic under `/api/*`; the `frontend` service receives all other public paths. Vercel preserves the incoming path, so the backend's existing `/api/...` Express routes match without a prefix rewrite. `/api/health` is a database-readiness check.
 
-Set the shared Vercel project environment variables `DATABASE_URL` to the Neon pooled PostgreSQL URL and `DIRECT_URL` to its direct/unpooled URL, both with SSL enabled. Enable access to Vercel System Environment Variables so the backend can automatically allow the current deployment, branch, and production hostnames for CORS; `FRONTEND_ORIGINS` can still list additional exact origins. In production the frontend always uses same-origin `/api`, so do not set `VITE_API_BASE_URL` to a localhost address in Vercel.
+Set the shared Vercel project environment variables `DATABASE_URL` to the Neon pooled PostgreSQL URL and `DIRECT_URL` to its direct/unpooled URL, both with SSL enabled. Enable access to Vercel System Environment Variables so the backend can automatically allow the current deployment, branch, and production hostnames for CORS; `FRONTEND_ORIGINS` can still list additional exact origins. In production the frontend always uses same-origin `/api`, so do not set `VITE_API_BASE_URL` to a localhost address in Vercel. Apply the authentication migration and create the initial manager account before opening the app to users.
 
-Apply database migrations separately with `npm run db:deploy` from `Backend` after configuring the direct URL. Verify `https://<deployment>/api/health`, then load the frontend and inspect the browser network panel if requests still fail. Vercel service bindings are intentionally not configured: the browser calls the backend through the public `/api/*` rewrite, and neither service makes a server-side call to the other. Do not expose this unauthenticated API publicly with real employee data.
+Apply database migrations separately with `npm run db:deploy` from `Backend` after configuring the direct URL. Verify `https://<deployment>/api/health`, then sign in and inspect the browser network panel if requests fail. Vercel service bindings are intentionally not configured: the browser calls the backend through the public `/api/*` rewrite, and neither service makes a server-side call to the other. Keep database and manager bootstrap credentials out of source control and deployment logs.
 
 ## Backend API (Phase 2)
 
@@ -111,7 +111,21 @@ All API responses use `{ "data": ... }`; list responses also include pagination 
 
 List endpoints accept `page` and `pageSize` (maximum 100). Request bodies and query parameters are validated with strict Zod schemas. Employee, brand, and process deactivation is non-destructive; reviewed leave cannot be deleted. Weekly-off/preference replacement and leave review use transactions. Approving leave and changing availability, weekly offs, assignments, operating calendars, holidays, or coverage rules revalidates affected saved rosters without changing their entries.
 
-The API uses Helmet, a configured CORS allowlist, a 1 MB JSON body limit, generated request IDs, and centralized Prisma/validation error mapping. No credentials or database URLs are sent to the frontend. Authentication is intentionally not faked or included in this phase.
+The API uses Helmet, a configured CORS allowlist, a 1 MB JSON body limit, generated request IDs, and centralized Prisma/validation error mapping. No password hashes, session tokens, or database URLs are sent to the frontend. Manager routes require a manager session; employee routes derive the employee ID from the session and never accept it from the request body.
+
+## Authentication and employee access (Phase 5)
+
+`User` accounts are invite-only and use the `MANAGER` or `EMPLOYEE` role. Employee accounts are linked one-to-one to an existing active employee record; there is no public registration. Passwords are hashed with Node's scrypt implementation. Sessions use random opaque tokens stored as SHA-256 hashes in PostgreSQL and are sent in `HttpOnly`, `SameSite=Strict` cookies (`Secure` in production). Sessions expire after 12 hours. Unsafe requests with an untrusted browser origin are rejected.
+
+After applying migrations, create the first manager from `Backend` by setting `BOOTSTRAP_MANAGER_EMAIL` for the one-time `npm run auth:bootstrap-manager` command. It creates a manager with a generated temporary password, prints that password once, and requires a password change at first sign-in. Do not commit the temporary password or store it in Vercel build logs. In the manager's Team directory, create employee logins or reset a password; share each generated temporary password with that employee using a separate secure channel. Employees can view only their own published roster assignments and submit/view their own leave requests. Requests remain pending until the manager reviews them.
+
+On PowerShell, bootstrap the first manager after `npm run db:deploy`:
+
+```powershell
+$env:BOOTSTRAP_MANAGER_EMAIL = 'manager@example.com'
+npm run auth:bootstrap-manager
+Remove-Item Env:BOOTSTRAP_MANAGER_EMAIL
+```
 
 ## Scheduling engine (Phase 3)
 
@@ -133,12 +147,13 @@ After configuring a valid database URL and starting the services:
 
 1. From `Backend`, `npm run db:validate` should report a valid Prisma schema.
 2. From `Backend`, `npm run db:deploy` should apply the migrations and `npm run db:seed` should print its completion summary.
-3. From `Backend`, `npm test` should pass the API, scheduling, conflict, manual-edit, and date-boundary tests.
-4. Start `Backend` with `npm run dev` and `Frontend` with `npm run dev` in separate terminals.
-5. Open `http://localhost:5173`; the frontend should load dashboard and roster data from the API.
+3. Generate the Prisma Client with `npm run db:generate`, then create a manager with `BOOTSTRAP_MANAGER_EMAIL` and `npm run auth:bootstrap-manager`.
+4. From `Backend`, `npm test` should pass the API, authentication, scheduling, conflict, manual-edit, and date-boundary tests.
+5. Start `Backend` with `npm run dev` and `Frontend` with `npm run dev` in separate terminals.
+6. Open `http://localhost:5173`, sign in as the bootstrapped manager, and create an employee login from the Team directory to test both roles.
 
-No sample login exists. Add authentication before deploying this API to a public environment.
+Run `npm run db:deploy` before bootstrapping the first manager. Only run migrations against the intended database, and do not share temporary credentials in build logs.
 
 ## Next steps
 
-Next is Phase 5: complete configuration management, add authentication and authorization, test the full stack against a deployed database, and harden deployment before public access.
+Remaining Phase 5 work: verify the migration and bootstrap flow in the target database, run end-to-end tests for manager and employee workflows, complete a security review, and verify the protected Vercel deployment.

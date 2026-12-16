@@ -2,6 +2,22 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const request = require('supertest');
 const { createApp } = require('../src/app');
+const { hashSessionToken } = require('../src/services/auth.service');
+
+const managerToken = 'test-manager-session-token-0123456789abcdef';
+const managerCookie = `datastraw_session=${managerToken}`;
+
+function managerRequest(app) {
+  const withCookie = (method) => (path) => request(app)[method](path)
+    .set('Cookie', managerCookie)
+    .set('Origin', 'http://localhost:5173');
+  return {
+    delete: withCookie('delete'),
+    get: withCookie('get'),
+    patch: withCookie('patch'),
+    post: withCookie('post'),
+  };
+}
 
 function createTestPrisma(overrides = {}) {
   const prisma = {
@@ -13,6 +29,26 @@ function createTestPrisma(overrides = {}) {
       create: async () => {
         throw new Error('Unexpected database write.');
       },
+    },
+    userSession: {
+      findUnique: async ({ where }) => (
+        where.tokenHash === hashSessionToken(managerToken)
+          ? {
+            id: 'manager-session',
+            expiresAt: new Date(Date.now() + 60_000),
+            user: {
+              id: 'manager-1',
+              email: 'manager@example.com',
+              role: 'MANAGER',
+              employeeId: null,
+              isActive: true,
+              mustChangePassword: false,
+              employee: null,
+            },
+          }
+          : null
+      ),
+      delete: async () => ({}),
     },
     roster: { findMany: async () => [] },
     ...overrides,
@@ -60,7 +96,7 @@ test('invalid employee payload is rejected before database access', async () => 
       },
     }),
   });
-  const response = await request(app)
+  const response = await managerRequest(app)
     .post('/api/employees')
     .send({
       employeeCode: 'DS-999',
@@ -87,7 +123,7 @@ test('duplicate Prisma records return a conflict response', async () => {
       },
     }),
   });
-  const response = await request(app)
+  const response = await managerRequest(app)
     .post('/api/employees')
     .send({
       employeeCode: 'DS-999',
@@ -103,7 +139,7 @@ test('duplicate Prisma records return a conflict response', async () => {
 
 test('unknown routes return the standard not-found response', async () => {
   const app = createApp({ prismaClient: createTestPrisma() });
-  const response = await request(app).get('/api/does-not-exist');
+  const response = await managerRequest(app).get('/api/does-not-exist');
 
   assert.equal(response.status, 404);
   assert.equal(response.body.error.code, 'NOT_FOUND');
@@ -118,7 +154,7 @@ test('employee lists return bounded pagination metadata', async () => {
     },
   });
   const app = createApp({ prismaClient });
-  const response = await request(app).get('/api/employees?page=1&pageSize=10');
+  const response = await managerRequest(app).get('/api/employees?page=1&pageSize=10');
 
   assert.equal(response.status, 200);
   assert.deepEqual(response.body.data, [{ id: 'employee-1' }]);
@@ -145,7 +181,7 @@ test('disallowed browser origins are rejected by CORS', async () => {
 
 test('invalid and reversed leave dates are rejected', async () => {
   const app = createApp({ prismaClient: createTestPrisma() });
-  const response = await request(app)
+  const response = await managerRequest(app)
     .post('/api/leaves')
     .send({
       employeeId: 'employee-id',
@@ -175,7 +211,7 @@ test('brand-process calendar presets resolve Sunday and holiday behavior', async
       $transaction: async (callback) => callback(tx),
     }),
   });
-  const response = await request(app)
+  const response = await managerRequest(app)
     .post('/api/brand-processes')
     .send({
       brandId: 'brand-1',
@@ -197,7 +233,7 @@ test('inconsistent preset calendar switches are rejected', async () => {
       },
     }),
   });
-  const response = await request(app)
+  const response = await managerRequest(app)
     .post('/api/brand-processes')
     .send({
       brandId: 'brand-1',

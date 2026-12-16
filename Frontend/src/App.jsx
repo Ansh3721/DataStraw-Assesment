@@ -17,10 +17,10 @@ import {
   Filter,
   LayoutDashboard,
   LoaderCircle,
+  LogOut,
   Plus,
   Search,
   Settings2,
-  ShieldCheck,
   Sparkles,
   Users,
   X,
@@ -103,7 +103,7 @@ function StatusBadge({ status }) {
   return <span className={`badge ${className}`}><span className="badge-dot" />{label}</span>;
 }
 
-function App() {
+export function ManagerWorkspace({ user, onSignOut }) {
   const today = new Date();
   const [activePage, setActivePage] = useState('overview');
   const [dashboard, setDashboard] = useState(null);
@@ -116,6 +116,7 @@ function App() {
   const [coverageRequirements, setCoverageRequirements] = useState([]);
   const [leaves, setLeaves] = useState([]);
   const [availability, setAvailability] = useState([]);
+  const [accounts, setAccounts] = useState([]);
   const [selectedRosterId, setSelectedRosterId] = useState('');
   const [selectedRoster, setSelectedRoster] = useState(null);
   const [year, setYear] = useState(today.getFullYear());
@@ -134,6 +135,7 @@ function App() {
   const [availabilityForm, setAvailabilityForm] = useState({ employeeId: '', date: '', status: 'UNAVAILABLE', note: '' });
   const [showLeaveForm, setShowLeaveForm] = useState(false);
   const [showAvailabilityForm, setShowAvailabilityForm] = useState(false);
+  const [temporaryCredential, setTemporaryCredential] = useState(null);
   const [configurationForm, setConfigurationForm] = useState('');
   const [brandForm, setBrandForm] = useState({ name: '', description: '' });
   const [processForm, setProcessForm] = useState({ name: '', code: '', description: '' });
@@ -157,7 +159,7 @@ function App() {
     setLoading(true);
     setError('');
     try {
-      const [summary, rosterPage, employeePage, brandProcessPage, leavePage, availabilityPage, brandPage, processPage, coveragePage, assignmentPage] = await Promise.all([
+      const [summary, rosterPage, employeePage, brandProcessPage, leavePage, availabilityPage, brandPage, processPage, coveragePage, assignmentPage, accountPage] = await Promise.all([
         getData('/summary'),
         getData(`/rosters${listQuery()}`),
         getData(`/employees${listQuery({ status: 'ACTIVE' })}`),
@@ -168,6 +170,7 @@ function App() {
         getData(`/processes${listQuery()}`),
         getData(`/coverage-requirements${listQuery()}`),
         getData(`/assignments${listQuery()}`),
+        getData('/auth/users'),
       ]);
       setDashboard(summary);
       setRosters(rosterPage);
@@ -179,6 +182,7 @@ function App() {
       setTeamAssignments(assignmentPage);
       setLeaves(leavePage);
       setAvailability(availabilityPage);
+      setAccounts(accountPage);
       setSelectedRosterId((current) => current || summary.currentMonthRoster?.id || rosterPage[0]?.id || '');
     } catch (requestError) {
       setError(formatError(requestError));
@@ -210,6 +214,27 @@ function App() {
     if (message) setSuccess(message);
     await loadWorkspace();
     if (selectedRosterId) await loadRoster(selectedRosterId);
+  };
+
+  const manageEmployeeAccount = async (employee) => {
+    const account = accounts.find((item) => item.employee?.id === employee.id);
+    await runAction(
+      `account-${employee.id}`,
+      async () => {
+        const result = await apiRequest(
+          account ? `/auth/users/${encodeURIComponent(account.id)}/reset-password` : '/auth/users',
+          {
+            method: 'POST',
+            ...(account ? {} : { body: JSON.stringify({ employeeId: employee.id }) }),
+          },
+        );
+        setTemporaryCredential({
+          email: result.data.user.email,
+          password: result.data.temporaryPassword,
+        });
+      },
+      account ? 'Temporary password generated.' : 'Employee login created.',
+    );
   };
 
   const runAction = async (key, action, successMessage) => {
@@ -461,10 +486,9 @@ function App() {
           <button className="nav-item muted-nav" onClick={() => setActivePage('configuration')}><Settings2 size={18} /><span>Workspace settings</span></button>
           <div className="profile-row">
             <span className="profile-avatar">M</span>
-            <span className="profile-copy"><strong>Manager preview</strong><small>Authentication disabled</small></span>
-            <button className="icon-button" aria-label="Account options"><Ellipsis size={19} /></button>
+            <span className="profile-copy"><strong>{user.email}</strong><small>Manager</small></span>
+            <button className="icon-button" aria-label="Sign out" title="Sign out" onClick={onSignOut}><LogOut size={17} /></button>
           </div>
-          <div className="auth-note"><ShieldCheck size={13} /> Sign-in is not enabled yet</div>
         </div>
       </aside>
 
@@ -477,7 +501,7 @@ function App() {
               <Bell size={18} />{pendingLeaves.length > 0 && <i />}
             </button>
             <span className="topbar-divider" />
-            <span className="topbar-user">AM</span>
+            <span className="topbar-user">{user.email.slice(0, 2).toUpperCase()}</span>
           </div>
         </header>
 
@@ -533,6 +557,9 @@ function App() {
               onSearch={setTeamSearch}
               activeCount={employees.length}
               brandProcesses={brandProcesses}
+              accounts={accounts}
+              busyAction={busyAction}
+              onManageAccount={manageEmployeeAccount}
               onNavigate={setActivePage}
             />
           )}
@@ -656,6 +683,16 @@ function App() {
             </>}
             <div className="modal-actions"><button type="button" className="button button-quiet" onClick={() => setConfigurationForm('')}>Cancel</button><button className="button button-primary" disabled={busyAction === 'configuration'}>{busyAction === 'configuration' ? 'Saving…' : 'Save configuration'}</button></div>
           </form>
+        </Modal>
+      )}
+      {temporaryCredential && (
+        <Modal title="Share the temporary password" onClose={() => setTemporaryCredential(null)}>
+          <div className="form-stack">
+            <p className="form-help">Send this password to the employee through a separate secure channel. It will only be shown once, and they must change it after signing in.</p>
+            <label>Account email<input readOnly value={temporaryCredential.email} /></label>
+            <label>Temporary password<input readOnly autoComplete="off" value={temporaryCredential.password} onFocus={(event) => event.target.select()} /></label>
+            <div className="modal-actions"><button className="button button-primary" onClick={() => setTemporaryCredential(null)}>Done</button></div>
+          </div>
         </Modal>
       )}
     </div>
@@ -928,12 +965,23 @@ function RosterPage({ rosters, allRosters, filter, onFilter, selectedRosterId, o
   );
 }
 
-function TeamPage({ employees, search, onSearch, activeCount, brandProcesses, onNavigate }) {
+function TeamPage({
+  employees,
+  search,
+  onSearch,
+  activeCount,
+  brandProcesses,
+  accounts,
+  busyAction,
+  onManageAccount,
+  onNavigate,
+}) {
+  const accountByEmployee = new Map(accounts.map((account) => [account.employee?.id, account]));
   return (
     <>
       <PageHeading eyebrow="PEOPLE & WORKLOAD" title="Your team" description="A clear view of the people and workstreams that keep things moving." actions={<button className="button button-primary" onClick={() => onNavigate('availability')}><Plus size={16} /> Manage availability</button>} />
       <section className="metric-grid team-metrics"><MetricCard label="Active people" value={activeCount} change="Available for scheduling" icon={Users} tone="violet" /><MetricCard label="Pods" value={new Set(employees.map((employee) => employee.pod?.id).filter(Boolean)).size} change="Teams represented" icon={Command} tone="blue" /><MetricCard label="Workstreams" value={brandProcesses.length} change="Brand and process pairs" icon={Activity} tone="green" /><MetricCard label="Unassigned" value={employees.filter((employee) => !employee.pod).length} change="Not in a pod" icon={CircleAlert} tone="amber" /></section>
-      <section className="panel directory-panel"><div className="panel-heading directory-heading"><div><h2>Team directory</h2><p>{employees.length} active team members</p></div><div className="directory-tools"><label className="search-field"><Search size={16} /><input placeholder="Search people…" value={search} onChange={(event) => onSearch(event.target.value)} /><kbd>⌘ K</kbd></label><button className="select-button"><Filter size={14} /> Filter <ChevronDown size={13} /></button></div></div><div className="table-scroll"><table><thead><tr><th>NAME</th><th>TEAM</th><th>WORK EMAIL</th><th>ASSIGNMENTS</th><th>STATUS</th><th /></tr></thead><tbody>{employees.map((employee) => <tr key={employee.id}><td><div className="employee-cell"><Avatar employee={employee} size="small" /><span><strong>{fullName(employee)}</strong><small>{employee.employeeCode}</small></span></div></td><td>{employee.pod?.name || <span className="muted-text">No pod assigned</span>}</td><td>{employee.email}</td><td><span className="assignment-count">{employee._count?.assignments ?? '—'} workstreams</span></td><td><span className="table-status"><i /> Active</span></td><td><button className="icon-button row-action" aria-label={`Options for ${fullName(employee)}`}><Ellipsis size={18} /></button></td></tr>)}</tbody></table>{employees.length === 0 && <EmptyState title="No team members found" description="Try a different search." />}</div></section>
+      <section className="panel directory-panel"><div className="panel-heading directory-heading"><div><h2>Team directory</h2><p>{employees.length} active team members</p></div><div className="directory-tools"><label className="search-field"><Search size={16} /><input placeholder="Search people…" value={search} onChange={(event) => onSearch(event.target.value)} /><kbd>⌘ K</kbd></label><button className="select-button"><Filter size={14} /> Filter <ChevronDown size={13} /></button></div></div><div className="table-scroll"><table><thead><tr><th>NAME</th><th>TEAM</th><th>WORK EMAIL</th><th>ASSIGNMENTS</th><th>STATUS</th><th>LOGIN</th></tr></thead><tbody>{employees.map((employee) => { const account = accountByEmployee.get(employee.id); return <tr key={employee.id}><td><div className="employee-cell"><Avatar employee={employee} size="small" /><span><strong>{fullName(employee)}</strong><small>{employee.employeeCode}</small></span></div></td><td>{employee.pod?.name || <span className="muted-text">No pod assigned</span>}</td><td>{employee.email}</td><td><span className="assignment-count">{employee._count?.assignments ?? '—'} workstreams</span></td><td><span className="table-status"><i /> Active</span></td><td><button className="button button-secondary button-small" disabled={busyAction === `account-${employee.id}`} onClick={() => onManageAccount(employee)}>{account ? 'Reset password' : 'Create login'}</button>{account?.mustChangePassword && <span className="table-subtext">Password setup required</span>}</td></tr>; })}</tbody></table>{employees.length === 0 && <EmptyState title="No team members found" description="Try a different search." />}</div></section>
     </>
   );
 }
@@ -1010,5 +1058,3 @@ function Modal({ title, onClose, children }) {
     </div>
   );
 }
-
-export default App;

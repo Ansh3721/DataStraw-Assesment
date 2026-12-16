@@ -134,6 +134,18 @@ const leaveCreate = z.object({
 }).strict().refine((value) => value.startDate <= value.endDate, {
   message: 'endDate must be on or after startDate.',
 });
+const employeeSelfLeaveCreate = z.object({
+  startDate: dateOnly,
+  endDate: dateOnly,
+  type: z.enum(['PLANNED', 'SICK', 'OTHER']).optional(),
+  reason: nullableText(1000),
+}).strict().refine((value) => value.startDate <= value.endDate, {
+  message: 'endDate must be on or after startDate.',
+});
+const employeeScheduleQuery = z.object({
+  year: z.coerce.number().int().min(2000).max(9999),
+  month: z.coerce.number().int().min(1).max(12),
+}).strict();
 const leaveReview = z.object({
   status: z.enum(['APPROVED', 'REJECTED']),
 }).strict();
@@ -225,7 +237,6 @@ const confirmConflictsQuery = z.object({
     .transform((value) => value === 'true')
     .default('false'),
 }).strict();
-
 module.exports = {
   idParams,
   employeeIdParams,
@@ -253,6 +264,8 @@ module.exports = {
   weeklyOffsReplace,
   preferencesReplace,
   leaveCreate,
+  employeeSelfLeaveCreate,
+  employeeScheduleQuery,
   leaveReview,
   leaveUpdate,
   employeeListQuery,

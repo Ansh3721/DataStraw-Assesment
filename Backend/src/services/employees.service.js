@@ -8,6 +8,16 @@ function pageArgs(query) {
   };
 }
 
+async function revokeEmployeeSessions(tx, employeeId) {
+  const user = await tx.user.findUnique({
+    where: { employeeId },
+    select: { id: true },
+  });
+  if (user) {
+    await tx.userSession.deleteMany({ where: { userId: user.id } });
+  }
+}
+
 async function list(prisma, query) {
   const where = {
     ...(query.status ? { status: query.status } : {}),
@@ -82,11 +92,20 @@ async function update(prisma, id, data) {
         data: { leadEmployeeId: null },
       });
     }
+    if (data.status === 'INACTIVE' && employee.status !== 'INACTIVE') {
+      await revokeEmployeeSessions(tx, id);
+    }
     const updated = await tx.employee.update({
       where: { id },
       data,
       include: { pod: true },
     });
+    if (data.email && data.email !== employee.email) {
+      await tx.user.updateMany({
+        where: { employeeId: id },
+        data: { email: data.email },
+      });
+    }
     const revalidatedRosters = data.status && data.status !== employee.status
       ? await revalidateAll(tx)
       : [];
@@ -108,6 +127,9 @@ async function deactivate(prisma, id) {
         where: { id: employee.leadsPod.id },
         data: { leadEmployeeId: null },
       });
+    }
+    if (employee.status !== 'INACTIVE') {
+      await revokeEmployeeSessions(tx, id);
     }
     const updated = await tx.employee.update({
       where: { id },

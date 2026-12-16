@@ -426,3 +426,64 @@ kbd { background: #f5f5f7; border: 1px solid #ececf0; border-radius: 3px; color:
   .main-area { margin: 0; }.page-content { max-width: none; padding: 0; }
   .roster-layout { display: block; }.calendar-panel { border: 0; }.calendar-cell { min-height: 100px; }
 }
+
+.auth-loading { align-items: center; color: #777986; display: flex; font-size: 13px; justify-content: center; min-height: 100vh; }
+.auth-screen { align-items: center; background: radial-gradient(circle at 20% 20%, #f0efff, transparent 38%), #f6f7f9; display: flex; justify-content: center; min-height: 100vh; padding: 24px; }
+.auth-card { background: #fff; border: 1px solid #eeeff2; border-radius: 14px; box-shadow: 0 16px 50px #24252d0d; max-width: 430px; padding: 34px; width: 100%; }
+.auth-card-mark { align-items: center; background: #ebe8ff; border-radius: 9px; color: #6558d9; display: flex; height: 40px; justify-content: center; margin-bottom: 25px; width: 40px; }
+.auth-card h1 { font: 700 25px/1.2 'Manrope', sans-serif; letter-spacing: -.7px; margin: 0; }
+.auth-card > p { color: #888a95; font-size: 12px; line-height: 1.6; margin: 9px 0 25px; }
+.auth-form { gap: 14px; }
+.auth-form label { color: #555762; font-size: 11px; }
+.auth-form input { margin-top: 6px; min-height: 40px; }
+.auth-submit { margin-top: 5px; min-height: 41px; width: 100%; }
+.auth-error { background: #fff1f1; border: 1px solid #f4d8d8; border-radius: 7px; color: #a44349; font-size: 11px; line-height: 1.5; padding: 10px 12px; }
+.employee-portal { min-height: 100vh; }
+.employee-portal-header { align-items: center; background: #fff; border-bottom: 1px solid #eeeff2; display: flex; height: 68px; justify-content: space-between; padding: 0 max(24px, calc((100vw - 1180px)/2)); }
+.portal-brand,.portal-user { align-items: center; display: flex; gap: 11px; }
+.portal-brand > span:last-child strong,.portal-brand > span:last-child small { display: block; }
+.portal-brand > span:last-child strong { font: 800 17px 'Manrope', sans-serif; letter-spacing: -.6px; }
+.portal-brand > span:last-child small { color: #999ba6; font-size: 8px; font-weight: 700; letter-spacing: 1.1px; margin-top: 3px; }
+.portal-brand .brand-mark { height: 33px; width: 33px; }
+.portal-user { color: #555762; font-size: 11px; }
+.employee-portal-content { margin: 0 auto; max-width: 1180px; padding: 38px 24px 60px; }
+.employee-welcome { margin-bottom: 22px; }
+.employee-welcome h1 { font: 700 27px/1.2 'Manrope', sans-serif; letter-spacing: -.8px; margin: 0; }
+.employee-welcome p { color: #92939d; font-size: 12px; margin: 7px 0 0; }
+.employee-schedule-panel { margin-bottom: 15px; }
+.portal-month-controls { align-items: center; display: flex; gap: 9px; }
+.portal-month-controls strong { color: #555762; font-size: 11px; min-width: 100px; text-align: center; }
+.portal-assignment-list,.portal-leave-list { display: grid; }
+.portal-assignment,.portal-leave { align-items: center; border-top: 1px solid #f0f0f2; display: flex; gap: 15px; min-height: 61px; padding: 10px 2px; }
+.portal-date { color: #777986; font-size: 10px; min-width: 92px; }
+.portal-assignment-main,.portal-leave > span:first-child { flex: 1; min-width: 0; }
+.portal-assignment-main strong,.portal-assignment-main small,.portal-leave > span:first-child strong,.portal-leave > span:first-child small { display: block; }
+.portal-assignment-main strong,.portal-leave > span:first-child strong { color: #383942; font-size: 11px; }
+.portal-assignment-main small,.portal-leave > span:first-child small { color: #92939d; font-size: 10px; margin-top: 4px; }
+.portal-task { align-items: center; color: #43a77b; display: inline-flex; font-size: 10px; gap: 5px; }
+.portal-empty { color: #92939d; font-size: 11px; padding: 24px 5px; text-align: center; }
+.employee-portal-grid { display: grid; gap: 15px; grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); }
+.portal-leave-form { gap: 12px; }
+.portal-leave-form label { color: #666873; font-size: 10px; }
+.portal-leave-form input,.portal-leave-form select,.portal-leave-form textarea { margin-top: 5px; }
+.portal-message,.portal-success { margin-bottom: 14px; }
+.portal-success { align-items: center; background: #eef9f3; border: 1px solid #d5efdf; border-radius: 7px; color: #37815e; display: flex; font-size: 11px; gap: 7px; padding: 10px 12px; }
+.portal-leave { align-items: flex-start; }
+.portal-leave > .badge { flex: 0 0 auto; }
+
+@media (max-width: 700px) {
+  .auth-card { padding: 25px 20px; }
+  .employee-portal-header { height: 59px; padding: 0 14px; }
+  .portal-brand { gap: 8px; }
+  .portal-brand > span:last-child strong { font-size: 15px; }
+  .portal-user { gap: 8px; font-size: 9px; }
+  .employee-portal-content { padding: 26px 13px 50px; }
+  .employee-welcome h1 { font-size: 23px; }
+  .employee-schedule-panel > .panel-heading { align-items: flex-start; flex-direction: column; gap: 13px; }
+  .portal-month-controls { justify-content: space-between; width: 100%; }
+  .employee-portal-grid { grid-template-columns: 1fr; }
+  .portal-assignment,.portal-leave { gap: 8px; }
+  .portal-date { min-width: 67px; }
+  .portal-task { font-size: 0; }
+  .portal-task svg { height: 16px; width: 16px; }
+}
