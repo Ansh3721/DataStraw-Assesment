@@ -30,7 +30,7 @@ function createApp({ prismaClient = prisma, frontendOrigins = ['http://localhost
     health: '/health',
   }));
 
-  app.get('/health', asyncHandler(async (req, res) => {
+  const healthCheck = asyncHandler(async (req, res) => {
     try {
       await prismaClient.$queryRawUnsafe('SELECT 1');
       return sendData(res, { status: 'ok', database: 'connected' });
@@ -43,7 +43,8 @@ function createApp({ prismaClient = prisma, frontendOrigins = ['http://localhost
         { cause: error },
       );
     }
-  }));
+  });
+  app.get(['/health', '/api/health'], healthCheck);
 
   app.use('/api', apiRoutes(prismaClient));
   app.use(notFound);

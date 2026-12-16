@@ -80,22 +80,15 @@ if (!(Test-Path .env)) { Copy-Item .env.example .env }
 npm run dev
 ```
 
-The Vite app runs at `http://localhost:5173` and calls `http://localhost:3000/api` by default. Set `VITE_API_BASE_URL` in `Frontend/.env` to override the API base URL. Start the backend separately; ensure its `FRONTEND_ORIGINS` includes the frontend origin. The frontend currently provides dashboard summaries, roster generation and review, validation/publish controls, grouped conflict explanations, guarded manual assignment changes, team directory search, leave submission/review, availability exceptions, and basic creation of brands, processes, workstreams, coverage requirements, and employee-to-workstream assignments. Existing employee, brand, process, and workstream editing/deactivation, authentication, and production deployment are not part of this phase.
+The Vite app runs at `http://localhost:5173` and calls `http://localhost:3000/api` by default. Set `VITE_API_BASE_URL` in `Frontend/.env` to override the API base URL. Start the backend separately; ensure its `FRONTEND_ORIGINS` includes the frontend origin. The frontend currently provides dashboard summaries, roster generation and review, validation/publish controls, grouped conflict explanations, guarded manual assignment changes, team directory search, leave submission/review, availability exceptions, and basic creation of brands, processes, workstreams, coverage requirements, and employee-to-workstream assignments. Existing employee, brand, process, and workstream editing/deactivation and authentication are not part of this phase.
 
-### Deploying separate frontend and backend projects to Vercel
+### Deploying frontend and backend as Vercel services
 
-Create two Vercel projects from the repository, using `Frontend` as the frontend project's **Root Directory** and `Backend` as the backend project's **Root Directory**. Vercel can detect the Express app through `Backend/index.js`; the API root returns a service response and `/health` checks its database connection.
+The root `vercel.json` defines two Vercel services in one project. Configure the Vercel project with the repository root as its root directory. The `backend` service receives public traffic under `/api/*`; the `frontend` service receives all other public paths. Vercel preserves the incoming path, so the backend's existing `/api/...` Express routes match without a prefix rewrite. `/api/health` is a database-readiness check.
 
-Configure these environment variables in the matching Vercel project and environment:
+Set the shared Vercel project environment variables `DATABASE_URL` to the Neon pooled PostgreSQL URL and `DIRECT_URL` to its direct/unpooled URL, both with SSL enabled. Enable access to Vercel System Environment Variables so the backend can automatically allow the current deployment, branch, and production hostnames for CORS; `FRONTEND_ORIGINS` can still list additional exact origins. The frontend calls the same deployment at `/api` by default; `VITE_API_BASE_URL` is only needed to override that behavior and is embedded at build time.
 
-| Project | Variable | Value |
-| --- | --- | --- |
-| Backend | `DATABASE_URL` | Neon pooled PostgreSQL URL with SSL enabled |
-| Backend | `DIRECT_URL` | Neon direct/unpooled PostgreSQL URL with SSL enabled |
-| Backend | `FRONTEND_ORIGINS` | Exact deployed frontend origin(s), comma-separated, with no path |
-| Frontend | `VITE_API_BASE_URL` | Backend deployment URL plus `/api`, e.g. `https://your-api.vercel.app/api` |
-
-Set the frontend API URL before building: Vite embeds `VITE_API_BASE_URL` into the frontend bundle, so redeploy the frontend after changing it. The API URL must be the backend's public HTTPS deployment URL, not `localhost`. Apply database migrations separately with `npm run db:deploy` from `Backend` after configuring the direct URL. Verify the backend's `/` response, then `/health` (which requires a live database), then open the frontend and check browser network errors if needed. Do not expose this unauthenticated API publicly with real employee data.
+Apply database migrations separately with `npm run db:deploy` from `Backend` after configuring the direct URL. Verify `https://<deployment>/api/health`, then load the frontend and inspect the browser network panel if requests still fail. Vercel service bindings are intentionally not configured: the browser calls the backend through the public `/api/*` rewrite, and neither service makes a server-side call to the other. Do not expose this unauthenticated API publicly with real employee data.
 
 ## Backend API (Phase 2)
 

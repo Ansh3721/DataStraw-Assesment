@@ -18,10 +18,19 @@ if (!parsed.success) {
   process.exit(1);
 }
 
+const configuredOrigins = parsed.data.FRONTEND_ORIGINS
+  .split(',')
+  .map((origin) => origin.trim())
+  .filter(Boolean);
+const vercelOrigins = [
+  process.env.VERCEL_URL,
+  process.env.VERCEL_BRANCH_URL,
+  process.env.VERCEL_PROJECT_PRODUCTION_URL,
+]
+  .filter(Boolean)
+  .map((host) => (host.includes('://') ? host : `https://${host}`));
+
 module.exports = {
   ...parsed.data,
-  frontendOrigins: parsed.data.FRONTEND_ORIGINS
-    .split(',')
-    .map((origin) => origin.trim())
-    .filter(Boolean),
+  frontendOrigins: [...new Set([...configuredOrigins, ...vercelOrigins])],
 };

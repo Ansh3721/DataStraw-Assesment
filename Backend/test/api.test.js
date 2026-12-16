@@ -40,6 +40,14 @@ test('health endpoint reports database readiness', async () => {
   assert.ok(response.headers['x-request-id']);
 });
 
+test('health endpoint is also reachable through the shared API path', async () => {
+  const app = createApp({ prismaClient: createTestPrisma() });
+  const response = await request(app).get('/api/health');
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(response.body.data, { status: 'ok', database: 'connected' });
+});
+
 test('invalid employee payload is rejected before database access', async () => {
   let createCalled = false;
   const app = createApp({
