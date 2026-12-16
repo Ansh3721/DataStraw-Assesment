@@ -421,12 +421,6 @@ async function archiveCatalog(prisma, model, key, id) {
   ));
 }
 
-async function archiveCatalog(prisma, model, key, id) {
-  return updateWithRevalidation(prisma, key, (tx) => (
-    tx[model].update({ where: { id }, data: { isActive: false } })
-  ));
-}
-
 async function archive(prisma, model, id, label) {
   return prisma[model].update({
     where: { id },
