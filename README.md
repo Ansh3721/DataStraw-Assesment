@@ -1,8 +1,8 @@
 # Smart Roster Management System
 
-## Current delivery: Phases 1–3
+## Current delivery: Phases 1–4
 
-The database foundation, Express CRUD API, deterministic monthly roster generator, reusable validator, and manual draft edits are implemented. The frontend, authentication, and deployment hardening remain future phases.
+The database foundation, Express CRUD API, deterministic monthly roster generator, reusable validator, guarded draft edits, and React roster-planning interface are implemented. Authentication and deployment hardening remain future phases.
 
 ### Architecture and implementation plan
 
@@ -13,7 +13,7 @@ Work is divided into these phases:
 1. **Foundation (implemented):** project conventions, Prisma schema, migrations, and seed data.
 2. **Backend (implemented):** Express app, validated REST routes, CRUD services, centralized errors, and API tests.
 3. **Scheduling (implemented):** deterministic generation, coverage/conflict validation, revalidation after configuration changes, and guarded manual edits.
-4. **Frontend:** dashboard, configuration pages, availability, roster views, and conflict resolution.
+4. **Frontend (MVP implemented):** dashboard, team directory, leave and availability workflows, monthly roster views, conflict review, draft edits, and publishing.
 5. **Hardening and deployment:** authentication, end-to-end testing, security review, and deployment.
 
 ## Data model
@@ -71,6 +71,17 @@ npm run dev
 
 The API listens on `http://localhost:3000` by default. `FRONTEND_ORIGINS` is a comma-separated allowlist; the example permits the Vite development origin. For local schema iteration, use `npm run db:migrate` to create/apply a development migration. Use `npm run db:studio` to inspect the records.
 
+Start the frontend in a second terminal:
+
+```powershell
+cd Frontend
+npm install
+if (!(Test-Path .env)) { Copy-Item .env.example .env }
+npm run dev
+```
+
+The Vite app runs at `http://localhost:5173` and calls `http://localhost:3000/api` by default. Set `VITE_API_BASE_URL` in `Frontend/.env` to override the API base URL. Start the backend separately; ensure its `FRONTEND_ORIGINS` includes the frontend origin. The frontend currently provides dashboard summaries, roster generation and review, validation/publish controls, grouped conflict explanations, guarded manual assignment changes, team directory search, leave submission/review, availability exceptions, and basic creation of brands, processes, workstreams, coverage requirements, and employee-to-workstream assignments. Existing employee, brand, process, and workstream editing/deactivation, authentication, and production deployment are not part of this phase.
+
 ## Backend API (Phase 2)
 
 All API responses use `{ "data": ... }`; list responses also include pagination metadata. Validation and application errors use `{ "error": { "code", "message", "requestId" } }`.
@@ -108,18 +119,18 @@ Manual edits are draft-only and immediately revalidated. If an edit adds or wors
 
 The seed is idempotent and uses fictional names/emails. It creates 30 employees across five pods, 20 brands (16 configured as single-resource brands and four with shared staffing), four operational processes, brand/process assignments, multiple calendar modes, coverage rules, weekly offs, public holidays, leave requests, availability exceptions, and a calendar exception. Demo dates are based on the next UTC calendar month.
 
-## Verify Phases 1 and 2
+## Verify the application
 
-After setting a valid database URL and running the commands above:
+After configuring a valid database URL and starting the services:
 
-1. `npm run db:validate` should report a valid Prisma schema.
-2. `npm run db:deploy` should apply the migration successfully.
-3. `npm run db:seed` should print the seed completion summary.
-4. `npm test` should pass the API, scheduling, conflict, manual-edit, and date-boundary tests.
-5. `npm run dev` starts the API; `GET /health` checks its database connection.
+1. From `Backend`, `npm run db:validate` should report a valid Prisma schema.
+2. From `Backend`, `npm run db:deploy` should apply the migrations and `npm run db:seed` should print its completion summary.
+3. From `Backend`, `npm test` should pass the API, scheduling, conflict, manual-edit, and date-boundary tests.
+4. Start `Backend` with `npm run dev` and `Frontend` with `npm run dev` in separate terminals.
+5. Open `http://localhost:5173`; the frontend should load dashboard and roster data from the API.
 
 No sample login exists. Add authentication before deploying this API to a public environment.
 
 ## Next steps
 
-Next is Phase 4: build the React dashboard and roster views against these real APIs, then add authentication before public deployment.
+Next is Phase 5: complete configuration management, add authentication and authorization, test the full stack against a deployed database, and harden deployment before public access.
