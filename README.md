@@ -82,6 +82,21 @@ npm run dev
 
 The Vite app runs at `http://localhost:5173` and calls `http://localhost:3000/api` by default. Set `VITE_API_BASE_URL` in `Frontend/.env` to override the API base URL. Start the backend separately; ensure its `FRONTEND_ORIGINS` includes the frontend origin. The frontend currently provides dashboard summaries, roster generation and review, validation/publish controls, grouped conflict explanations, guarded manual assignment changes, team directory search, leave submission/review, availability exceptions, and basic creation of brands, processes, workstreams, coverage requirements, and employee-to-workstream assignments. Existing employee, brand, process, and workstream editing/deactivation, authentication, and production deployment are not part of this phase.
 
+### Deploying separate frontend and backend projects to Vercel
+
+Create two Vercel projects from the repository, using `Frontend` as the frontend project's **Root Directory** and `Backend` as the backend project's **Root Directory**. Vercel can detect the Express app through `Backend/index.js`; the API root returns a service response and `/health` checks its database connection.
+
+Configure these environment variables in the matching Vercel project and environment:
+
+| Project | Variable | Value |
+| --- | --- | --- |
+| Backend | `DATABASE_URL` | Neon pooled PostgreSQL URL with SSL enabled |
+| Backend | `DIRECT_URL` | Neon direct/unpooled PostgreSQL URL with SSL enabled |
+| Backend | `FRONTEND_ORIGINS` | Exact deployed frontend origin(s), comma-separated, with no path |
+| Frontend | `VITE_API_BASE_URL` | Backend deployment URL plus `/api`, e.g. `https://your-api.vercel.app/api` |
+
+Set the frontend API URL before building: Vite embeds `VITE_API_BASE_URL` into the frontend bundle, so redeploy the frontend after changing it. The API URL must be the backend's public HTTPS deployment URL, not `localhost`. Apply database migrations separately with `npm run db:deploy` from `Backend` after configuring the direct URL. Verify the backend's `/` response, then `/health` (which requires a live database), then open the frontend and check browser network errors if needed. Do not expose this unauthenticated API publicly with real employee data.
+
 ## Backend API (Phase 2)
 
 All API responses use `{ "data": ... }`; list responses also include pagination metadata. Validation and application errors use `{ "error": { "code", "message", "requestId" } }`.

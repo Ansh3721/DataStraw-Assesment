@@ -20,6 +20,17 @@ function createTestPrisma(overrides = {}) {
   return prisma;
 }
 
+test('root endpoint confirms the API is deployed', async () => {
+  const app = createApp({ prismaClient: createTestPrisma() });
+  const response = await request(app).get('/');
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(response.body.data, {
+    service: 'Smart Roster API',
+    health: '/health',
+  });
+});
+
 test('health endpoint reports database readiness', async () => {
   const app = createApp({ prismaClient: createTestPrisma() });
   const response = await request(app).get('/health');

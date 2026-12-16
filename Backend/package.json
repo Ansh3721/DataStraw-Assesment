@@ -2,6 +2,7 @@
   "name": "datastraw-roster-backend",
   "version": "0.1.0",
   "private": true,
+  "main": "index.js",
   "description": "API backend for the Smart Roster Management System",
   "engines": {
     "node": ">=20"

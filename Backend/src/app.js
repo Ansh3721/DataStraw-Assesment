@@ -25,6 +25,11 @@ function createApp({ prismaClient = prisma, frontendOrigins = ['http://localhost
   }));
   app.use(express.json({ limit: '1mb' }));
 
+  app.get('/', (req, res) => sendData(res, {
+    service: 'Smart Roster API',
+    health: '/health',
+  }));
+
   app.get('/health', asyncHandler(async (req, res) => {
     try {
       await prismaClient.$queryRawUnsafe('SELECT 1');
