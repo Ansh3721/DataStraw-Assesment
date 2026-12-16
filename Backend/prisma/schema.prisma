@@ -63,6 +63,7 @@ enum ConflictType {
   APPROVED_LEAVE
   WEEKLY_OFF
   PUBLIC_HOLIDAY
+  NON_OPERATIONAL_DAY
   UNAVAILABLE
   INCOMPATIBLE_ASSIGNMENT
   UNCONFIGURED_ASSIGNMENT
@@ -288,20 +289,21 @@ model RosterEntry {
 }
 
 model RosterConflict {
-  id              String           @id @default(cuid())
-  rosterId        String
-  rosterEntryId   String?
-  type            ConflictType
-  severity        ConflictSeverity
-  date            DateTime         @db.Date
-  employeeId      String?
-  brandId         String?
-  processId       String?
-  explanation     String
-  suggestedAction String?
-  roster          Roster           @relation(fields: [rosterId], references: [id], onDelete: Cascade)
-  rosterEntry     RosterEntry?     @relation(fields: [rosterEntryId], references: [id], onDelete: SetNull)
-  createdAt       DateTime         @default(now())
+  id                   String           @id @default(cuid())
+  rosterId             String
+  rosterEntryId        String?
+  type                 ConflictType
+  severity             ConflictSeverity
+  date                 DateTime         @db.Date
+  employeeId           String?
+  brandId              String?
+  processId            String?
+  explanation          String
+  suggestedAction      String?
+  suggestedEmployeeIds String[]         @default([])
+  roster               Roster           @relation(fields: [rosterId], references: [id], onDelete: Cascade)
+  rosterEntry          RosterEntry?     @relation(fields: [rosterEntryId], references: [id], onDelete: SetNull)
+  createdAt            DateTime         @default(now())
 
   @@index([rosterId, severity, date])
   @@index([employeeId, date])

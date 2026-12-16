@@ -1,4 +1,5 @@
 const HttpError = require('../utils/httpError');
+const { revalidateAll, revalidateDateRange } = require('./rosters.service');
 
 function pageArgs(query) {
   return {
@@ -38,9 +39,13 @@ async function listAvailability(prisma, query) {
 }
 
 async function createAvailability(prisma, data) {
-  return prisma.employeeAvailability.create({
-    data,
-    include: { employee: true },
+  return prisma.$transaction(async (tx) => {
+    const record = await tx.employeeAvailability.create({
+      data,
+      include: { employee: true },
+    });
+    const revalidatedRosters = await revalidateDateRange(tx, record.date, record.date);
+    return { availability: record, revalidatedRosters };
   });
 }
 
@@ -54,15 +59,29 @@ async function getAvailability(prisma, id) {
 }
 
 async function updateAvailability(prisma, id, data) {
-  return prisma.employeeAvailability.update({
-    where: { id },
-    data,
-    include: { employee: true },
+  return prisma.$transaction(async (tx) => {
+    const current = await tx.employeeAvailability.findUnique({ where: { id } });
+    if (!current) throw new HttpError(404, 'AVAILABILITY_NOT_FOUND', 'Availability record was not found.');
+    const record = await tx.employeeAvailability.update({
+      where: { id },
+      data,
+      include: { employee: true },
+    });
+    const startDate = current.date < record.date ? current.date : record.date;
+    const endDate = current.date > record.date ? current.date : record.date;
+    const revalidatedRosters = await revalidateDateRange(tx, startDate, endDate);
+    return { availability: record, revalidatedRosters };
   });
 }
 
 async function deleteAvailability(prisma, id) {
-  return prisma.employeeAvailability.delete({ where: { id } });
+  return prisma.$transaction(async (tx) => {
+    const current = await tx.employeeAvailability.findUnique({ where: { id } });
+    if (!current) throw new HttpError(404, 'AVAILABILITY_NOT_FOUND', 'Availability record was not found.');
+    const record = await tx.employeeAvailability.delete({ where: { id } });
+    const revalidatedRosters = await revalidateDateRange(tx, current.date, current.date);
+    return { availability: record, revalidatedRosters };
+  });
 }
 
 async function listLeaves(prisma, query) {
@@ -131,10 +150,14 @@ async function reviewLeave(prisma, id, status) {
       if (!current) throw new HttpError(404, 'LEAVE_NOT_FOUND', 'Leave request was not found.');
       throw new HttpError(409, 'LEAVE_ALREADY_REVIEWED', 'This leave request has already been reviewed.');
     }
-    return tx.leaveRequest.findUnique({
+    const leave = await tx.leaveRequest.findUnique({
       where: { id },
       include: { employee: { include: { pod: true } } },
     });
+    const revalidatedRosters = status === 'APPROVED'
+      ? await revalidateDateRange(tx, leave.startDate, leave.endDate)
+      : [];
+    return { leave, revalidatedRosters };
   });
 }
 
@@ -159,10 +182,12 @@ async function replaceWeeklyOffs(prisma, employeeId, daysOfWeek) {
         data: daysOfWeek.map((dayOfWeek) => ({ employeeId, dayOfWeek })),
       });
     }
-    return tx.employeeWeeklyOff.findMany({
+    const weeklyOffs = await tx.employeeWeeklyOff.findMany({
       where: { employeeId },
       orderBy: { dayOfWeek: 'asc' },
     });
+    const revalidatedRosters = await revalidateAll(tx);
+    return { weeklyOffs, revalidatedRosters };
   });
 }
 
@@ -176,10 +201,12 @@ async function replacePreferences(prisma, employeeId, preferences) {
         data: preferences.map((preference) => ({ ...preference, employeeId })),
       });
     }
-    return tx.employeeSchedulingPreference.findMany({
+    const result = await tx.employeeSchedulingPreference.findMany({
       where: { employeeId },
       orderBy: [{ dayOfWeek: 'asc' }, { preference: 'asc' }],
     });
+    const revalidatedRosters = await revalidateAll(tx);
+    return { preferences: result, revalidatedRosters };
   });
 }
 

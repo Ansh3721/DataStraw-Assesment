@@ -4,15 +4,20 @@ const request = require('supertest');
 const { createApp } = require('../src/app');
 
 function createTestPrisma(overrides = {}) {
-  return {
+  const prisma = {
     $queryRawUnsafe: async () => [{ '?column?': 1 }],
+    $transaction: async (operation) => (
+      Array.isArray(operation) ? Promise.all(operation) : operation(prisma)
+    ),
     employee: {
       create: async () => {
         throw new Error('Unexpected database write.');
       },
     },
+    roster: { findMany: async () => [] },
     ...overrides,
   };
+  return prisma;
 }
 
 test('health endpoint reports database readiness', async () => {
@@ -144,6 +149,7 @@ test('brand-process calendar presets resolve Sunday and holiday behavior', async
         return data;
       },
     },
+    roster: { findMany: async () => [] },
   };
   const app = createApp({
     prismaClient: createTestPrisma({

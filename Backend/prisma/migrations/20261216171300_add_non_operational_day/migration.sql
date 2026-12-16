@@ -1,0 +1,3 @@
+ALTER TYPE "ConflictType" ADD VALUE 'NON_OPERATIONAL_DAY';
+ALTER TABLE "RosterConflict"
+ADD COLUMN "suggestedEmployeeIds" TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[];

@@ -2,6 +2,10 @@ const { z } = require('zod');
 
 const idParams = z.object({ id: z.string().min(1) }).strict();
 const employeeIdParams = z.object({ employeeId: z.string().min(1) }).strict();
+const rosterEntryParams = z.object({
+  id: z.string().min(1),
+  entryId: z.string().min(1),
+}).strict();
 const dateOnly = z.string()
   .regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD format')
   .refine((value) => {
@@ -196,10 +200,36 @@ const rosterListQuery = z.object({
   month: z.coerce.number().int().min(1).max(12).optional(),
   status: z.enum(['DRAFT', 'PUBLISHED']).optional(),
 }).strict();
+const rosterGenerateBody = z.object({
+  year: z.number().int().min(2000).max(9999),
+  month: z.number().int().min(1).max(12),
+}).strict();
+const rosterEntryCreate = z.object({
+  date: dateOnly,
+  employeeId: z.string().min(1),
+  brandProcessId: z.string().min(1),
+  note: nullableText(500),
+  confirmConflicts: z.boolean().default(false),
+}).strict();
+const rosterEntryUpdate = z.object({
+  date: dateOnly.optional(),
+  employeeId: z.string().min(1).optional(),
+  brandProcessId: z.string().min(1).optional(),
+  note: nullableText(500),
+  confirmConflicts: z.boolean().optional(),
+}).strict().refine((value) => (
+  Object.keys(value).some((key) => key !== 'confirmConflicts')
+), { message: 'At least one roster entry field must be provided.' });
+const confirmConflictsQuery = z.object({
+  confirmConflicts: z.enum(['true', 'false'])
+    .transform((value) => value === 'true')
+    .default('false'),
+}).strict();
 
 module.exports = {
   idParams,
   employeeIdParams,
+  rosterEntryParams,
   nonEmptyUpdate,
   employeeCreate,
   employeeUpdate: nonEmptyUpdate(employeeCreate),
@@ -236,4 +266,8 @@ module.exports = {
   leaveListQuery,
   holidayListQuery,
   rosterListQuery,
+  rosterGenerateBody,
+  rosterEntryCreate,
+  rosterEntryUpdate,
+  confirmConflictsQuery,
 };

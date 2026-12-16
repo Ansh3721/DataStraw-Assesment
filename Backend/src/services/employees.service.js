@@ -1,4 +1,5 @@
 const HttpError = require('../utils/httpError');
+const { revalidateAll } = require('./rosters.service');
 
 function pageArgs(query) {
   return {
@@ -81,11 +82,15 @@ async function update(prisma, id, data) {
         data: { leadEmployeeId: null },
       });
     }
-    return tx.employee.update({
+    const updated = await tx.employee.update({
       where: { id },
       data,
       include: { pod: true },
     });
+    const revalidatedRosters = data.status && data.status !== employee.status
+      ? await revalidateAll(tx)
+      : [];
+    return { employee: updated, revalidatedRosters };
   });
 }
 
@@ -104,11 +109,13 @@ async function deactivate(prisma, id) {
         data: { leadEmployeeId: null },
       });
     }
-    return tx.employee.update({
+    const updated = await tx.employee.update({
       where: { id },
       data: { status: 'INACTIVE' },
       include: { pod: true },
     });
+    const revalidatedRosters = employee.status === 'INACTIVE' ? [] : await revalidateAll(tx);
+    return { employee: updated, revalidatedRosters };
   });
 }
 

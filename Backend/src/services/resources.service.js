@@ -1,4 +1,13 @@
 const HttpError = require('../utils/httpError');
+const { revalidateAll, revalidateDateRange } = require('./rosters.service');
+
+async function updateWithRevalidation(prisma, key, work, revalidate = revalidateAll) {
+  return prisma.$transaction(async (tx) => {
+    const record = await work(tx);
+    const revalidatedRosters = await revalidate(tx, record);
+    return { [key]: record, revalidatedRosters };
+  });
+}
 
 function pageArgs(query) {
   return {
@@ -239,7 +248,7 @@ async function ensureActiveCombination(tx, brandId, processId) {
 
 async function createBrandProcess(prisma, data) {
   const normalized = getCalendarSettings(data);
-  return prisma.$transaction(async (tx) => {
+  return updateWithRevalidation(prisma, 'brandProcess', async (tx) => {
     await ensureActiveCombination(tx, normalized.brandId, normalized.processId);
     return tx.brandProcess.create({
       data: normalized,
@@ -249,7 +258,7 @@ async function createBrandProcess(prisma, data) {
 }
 
 async function updateBrandProcess(prisma, id, data) {
-  return prisma.$transaction(async (tx) => {
+  return updateWithRevalidation(prisma, 'brandProcess', async (tx) => {
     const current = await tx.brandProcess.findUnique({ where: { id } });
     if (!current) {
       throw new HttpError(404, 'BRAND_PROCESS_CONFIGURATION_NOT_FOUND', 'Brand-process configuration was not found.');
@@ -267,7 +276,7 @@ async function updateBrandProcess(prisma, id, data) {
 }
 
 async function createAssignment(prisma, data) {
-  return prisma.$transaction(async (tx) => {
+  return updateWithRevalidation(prisma, 'assignment', async (tx) => {
     const employee = await tx.employee.findUnique({ where: { id: data.employeeId } });
     if (!employee) throw new HttpError(404, 'EMPLOYEE_NOT_FOUND', 'Employee was not found.');
     if (employee.status !== 'ACTIVE') {
@@ -294,7 +303,7 @@ async function createAssignment(prisma, data) {
 }
 
 async function updateCoverage(prisma, id, data) {
-  return prisma.$transaction(async (tx) => {
+  return updateWithRevalidation(prisma, 'coverageRequirement', async (tx) => {
     const current = await tx.coverageRequirement.findUnique({ where: { id } });
     if (!current) {
       throw new HttpError(404, 'COVERAGE_REQUIREMENT_NOT_FOUND', 'Coverage requirement was not found.');
@@ -310,6 +319,112 @@ async function updateCoverage(prisma, id, data) {
       include: { brandProcess: { include: { brand: true, process: true } } },
     });
   });
+}
+
+async function createCalendarException(prisma, data) {
+  return updateWithRevalidation(
+    prisma,
+    'calendarException',
+    (tx) => tx.brandProcessCalendarException.create({
+      data,
+      include: { brandProcess: { include: { brand: true, process: true } } },
+    }),
+    (tx, record) => revalidateDateRange(tx, record.date, record.date),
+  );
+}
+
+async function updateCalendarException(prisma, id, data) {
+  return updateWithRevalidation(prisma, 'calendarException', async (tx) => {
+    const current = await tx.brandProcessCalendarException.findUnique({ where: { id } });
+    if (!current) {
+      throw new HttpError(404, 'CALENDAR_EXCEPTION_NOT_FOUND', 'Calendar exception was not found.');
+    }
+    return tx.brandProcessCalendarException.update({
+      where: { id },
+      data,
+      include: { brandProcess: { include: { brand: true, process: true } } },
+    });
+  });
+}
+
+async function deleteCalendarException(prisma, id) {
+  return updateWithRevalidation(prisma, 'calendarException', async (tx) => {
+    const current = await tx.brandProcessCalendarException.findUnique({ where: { id } });
+    if (!current) {
+      throw new HttpError(404, 'CALENDAR_EXCEPTION_NOT_FOUND', 'Calendar exception was not found.');
+    }
+    return tx.brandProcessCalendarException.delete({ where: { id } });
+  }, (tx, record) => revalidateDateRange(tx, record.date, record.date));
+}
+
+async function createCoverage(prisma, data) {
+  return updateWithRevalidation(prisma, 'coverageRequirement', (tx) => (
+    tx.coverageRequirement.create({
+      data,
+      include: { brandProcess: { include: { brand: true, process: true } } },
+    })
+  ));
+}
+
+async function deleteCoverage(prisma, id) {
+  return updateWithRevalidation(prisma, 'coverageRequirement', (tx) => (
+    tx.coverageRequirement.delete({ where: { id } })
+  ));
+}
+
+async function deleteBrandProcess(prisma, id) {
+  return updateWithRevalidation(prisma, 'brandProcess', (tx) => (
+    tx.brandProcess.delete({ where: { id } })
+  ));
+}
+
+async function deleteAssignment(prisma, id) {
+  return updateWithRevalidation(prisma, 'assignment', (tx) => (
+    tx.employeeBrandProcessAssignment.delete({ where: { id } })
+  ));
+}
+
+async function createHoliday(prisma, data) {
+  return updateWithRevalidation(
+    prisma,
+    'holiday',
+    (tx) => tx.publicHoliday.create({ data }),
+    (tx, record) => revalidateDateRange(tx, record.date, record.date),
+  );
+}
+
+async function updateHoliday(prisma, id, data) {
+  return updateWithRevalidation(prisma, 'holiday', async (tx) => {
+    const current = await tx.publicHoliday.findUnique({ where: { id } });
+    if (!current) throw new HttpError(404, 'PUBLIC_HOLIDAY_NOT_FOUND', 'Public holiday was not found.');
+    return tx.publicHoliday.update({ where: { id }, data });
+  });
+}
+
+async function deleteHoliday(prisma, id) {
+  return updateWithRevalidation(prisma, 'holiday', async (tx) => {
+    const current = await tx.publicHoliday.findUnique({ where: { id } });
+    if (!current) throw new HttpError(404, 'PUBLIC_HOLIDAY_NOT_FOUND', 'Public holiday was not found.');
+    return tx.publicHoliday.delete({ where: { id } });
+  }, (tx, record) => revalidateDateRange(tx, record.date, record.date));
+}
+
+async function updateCatalog(prisma, model, key, id, data) {
+  return updateWithRevalidation(prisma, key, (tx) => (
+    tx[model].update({ where: { id }, data })
+  ));
+}
+
+async function archiveCatalog(prisma, model, key, id) {
+  return updateWithRevalidation(prisma, key, (tx) => (
+    tx[model].update({ where: { id }, data: { isActive: false } })
+  ));
+}
+
+async function archiveCatalog(prisma, model, key, id) {
+  return updateWithRevalidation(prisma, key, (tx) => (
+    tx[model].update({ where: { id }, data: { isActive: false } })
+  ));
 }
 
 async function archive(prisma, model, id, label) {
@@ -350,40 +465,30 @@ module.exports = {
   listCalendarExceptions,
   listHolidays,
   createBrand: (prisma, data) => prisma.brand.create({ data }),
-  updateBrand: (prisma, id, data) => prisma.brand.update({ where: { id }, data }),
+  updateBrand: (prisma, id, data) => updateCatalog(prisma, 'brand', 'brand', id, data),
   createProcess: (prisma, data) => prisma.process.create({ data }),
-  updateProcess: (prisma, id, data) => prisma.process.update({ where: { id }, data }),
+  updateProcess: (prisma, id, data) => updateCatalog(prisma, 'process', 'process', id, data),
   createBrandProcess,
   updateBrandProcess,
-  deleteBrandProcess: (prisma, id) => prisma.brandProcess.delete({ where: { id } }),
+  deleteBrandProcess,
   createAssignment,
-  deleteAssignment: (prisma, id) => prisma.employeeBrandProcessAssignment.delete({ where: { id } }),
-  createCoverage: (prisma, data) => prisma.coverageRequirement.create({
-    data,
-    include: { brandProcess: { include: { brand: true, process: true } } },
-  }),
+  deleteAssignment,
+  createCoverage,
   getCoverage: (prisma, id) => getRecord(prisma, 'coverageRequirement', id, {
     brandProcess: { include: { brand: true, process: true } },
   }, 'Coverage requirement'),
   updateCoverage,
-  deleteCoverage: (prisma, id) => prisma.coverageRequirement.delete({ where: { id } }),
-  createCalendarException: (prisma, data) => prisma.brandProcessCalendarException.create({
-    data,
-    include: { brandProcess: { include: { brand: true, process: true } } },
-  }),
+  deleteCoverage,
+  createCalendarException,
   getCalendarException: (prisma, id) => getRecord(prisma, 'brandProcessCalendarException', id, {
     brandProcess: { include: { brand: true, process: true } },
   }, 'Calendar exception'),
-  updateCalendarException: (prisma, id, data) => prisma.brandProcessCalendarException.update({
-    where: { id },
-    data,
-    include: { brandProcess: { include: { brand: true, process: true } } },
-  }),
-  deleteCalendarException: (prisma, id) => prisma.brandProcessCalendarException.delete({ where: { id } }),
-  createHoliday: (prisma, data) => prisma.publicHoliday.create({ data }),
+  updateCalendarException,
+  deleteCalendarException,
+  createHoliday,
   getHoliday: (prisma, id) => getRecord(prisma, 'publicHoliday', id, null, 'Public holiday'),
-  updateHoliday: (prisma, id, data) => prisma.publicHoliday.update({ where: { id }, data }),
-  deleteHoliday: (prisma, id) => prisma.publicHoliday.delete({ where: { id } }),
-  archiveBrand: (prisma, id) => archive(prisma, 'brand', id, 'Brand'),
-  archiveProcess: (prisma, id) => archive(prisma, 'process', id, 'Process'),
+  updateHoliday,
+  deleteHoliday,
+  archiveBrand: (prisma, id) => archiveCatalog(prisma, 'brand', 'brand', id),
+  archiveProcess: (prisma, id) => archiveCatalog(prisma, 'process', 'process', id),
 };
