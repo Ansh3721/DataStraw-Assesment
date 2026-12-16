@@ -1,0 +1,187 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const request = require('supertest');
+const { createApp } = require('../src/app');
+
+function createTestPrisma(overrides = {}) {
+  return {
+    $queryRawUnsafe: async () => [{ '?column?': 1 }],
+    employee: {
+      create: async () => {
+        throw new Error('Unexpected database write.');
+      },
+    },
+    ...overrides,
+  };
+}
+
+test('health endpoint reports database readiness', async () => {
+  const app = createApp({ prismaClient: createTestPrisma() });
+  const response = await request(app).get('/health');
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(response.body.data, { status: 'ok', database: 'connected' });
+  assert.ok(response.headers['x-request-id']);
+});
+
+test('invalid employee payload is rejected before database access', async () => {
+  let createCalled = false;
+  const app = createApp({
+    prismaClient: createTestPrisma({
+      employee: {
+        create: async () => {
+          createCalled = true;
+          return {};
+        },
+      },
+    }),
+  });
+  const response = await request(app)
+    .post('/api/employees')
+    .send({
+      employeeCode: 'DS-999',
+      firstName: 'Test',
+      lastName: 'Employee',
+      email: 'not-an-email',
+    });
+
+  assert.equal(response.status, 400);
+  assert.equal(response.body.error.code, 'VALIDATION_ERROR');
+  assert.equal(createCalled, false);
+});
+
+test('duplicate Prisma records return a conflict response', async () => {
+  const app = createApp({
+    prismaClient: createTestPrisma({
+      employee: {
+        create: async () => {
+          throw Object.assign(new Error('database detail'), {
+            code: 'P2002',
+            clientVersion: 'test',
+          });
+        },
+      },
+    }),
+  });
+  const response = await request(app)
+    .post('/api/employees')
+    .send({
+      employeeCode: 'DS-999',
+      firstName: 'Test',
+      lastName: 'Employee',
+      email: 'employee@example.com',
+    });
+
+  assert.equal(response.status, 409);
+  assert.equal(response.body.error.code, 'DUPLICATE_RESOURCE');
+  assert.equal(response.body.error.message.includes('database detail'), false);
+});
+
+test('unknown routes return the standard not-found response', async () => {
+  const app = createApp({ prismaClient: createTestPrisma() });
+  const response = await request(app).get('/api/does-not-exist');
+
+  assert.equal(response.status, 404);
+  assert.equal(response.body.error.code, 'NOT_FOUND');
+});
+
+test('employee lists return bounded pagination metadata', async () => {
+  const prismaClient = createTestPrisma({
+    $transaction: async (queries) => Promise.all(queries),
+    employee: {
+      findMany: async () => [{ id: 'employee-1' }],
+      count: async () => 1,
+    },
+  });
+  const app = createApp({ prismaClient });
+  const response = await request(app).get('/api/employees?page=1&pageSize=10');
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(response.body.data, [{ id: 'employee-1' }]);
+  assert.deepEqual(response.body.meta, {
+    page: 1,
+    pageSize: 10,
+    total: 1,
+    pageCount: 1,
+  });
+});
+
+test('disallowed browser origins are rejected by CORS', async () => {
+  const app = createApp({
+    prismaClient: createTestPrisma(),
+    frontendOrigins: ['http://localhost:5173'],
+  });
+  const response = await request(app)
+    .get('/health')
+    .set('Origin', 'https://untrusted.example');
+
+  assert.equal(response.status, 403);
+  assert.equal(response.body.error.code, 'CORS_ORIGIN_DENIED');
+});
+
+test('invalid and reversed leave dates are rejected', async () => {
+  const app = createApp({ prismaClient: createTestPrisma() });
+  const response = await request(app)
+    .post('/api/leaves')
+    .send({
+      employeeId: 'employee-id',
+      startDate: '2026-02-31',
+      endDate: '2026-02-01',
+    });
+
+  assert.equal(response.status, 400);
+  assert.equal(response.body.error.code, 'VALIDATION_ERROR');
+});
+
+test('brand-process calendar presets resolve Sunday and holiday behavior', async () => {
+  let created;
+  const tx = {
+    brand: { findUnique: async () => ({ id: 'brand-1', isActive: true }) },
+    process: { findUnique: async () => ({ id: 'process-1', isActive: true }) },
+    brandProcess: {
+      create: async ({ data }) => {
+        created = data;
+        return data;
+      },
+    },
+  };
+  const app = createApp({
+    prismaClient: createTestPrisma({
+      $transaction: async (callback) => callback(tx),
+    }),
+  });
+  const response = await request(app)
+    .post('/api/brand-processes')
+    .send({
+      brandId: 'brand-1',
+      processId: 'process-1',
+      calendarType: 'EXCEPT_PUBLIC_HOLIDAYS',
+    });
+
+  assert.equal(response.status, 201);
+  assert.equal(created.worksOnSunday, true);
+  assert.equal(created.worksOnHoliday, false);
+});
+
+test('inconsistent preset calendar switches are rejected', async () => {
+  let transactionCalled = false;
+  const app = createApp({
+    prismaClient: createTestPrisma({
+      $transaction: async () => {
+        transactionCalled = true;
+      },
+    }),
+  });
+  const response = await request(app)
+    .post('/api/brand-processes')
+    .send({
+      brandId: 'brand-1',
+      processId: 'process-1',
+      calendarType: 'EVERY_DAY',
+      worksOnSunday: false,
+    });
+
+  assert.equal(response.status, 400);
+  assert.equal(response.body.error.code, 'INVALID_CALENDAR_CONFIGURATION');
+  assert.equal(transactionCalled, false);
+});

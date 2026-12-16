@@ -114,14 +114,20 @@ async function main() {
         where: { brandId_processId: { brandId: brand.id, processId: process.id } },
         update: {
           calendarType,
-          worksOnSunday: calendarType === WorkingCalendarType.EVERY_DAY,
+          worksOnSunday: [
+            WorkingCalendarType.EVERY_DAY,
+            WorkingCalendarType.EXCEPT_PUBLIC_HOLIDAYS,
+          ].includes(calendarType),
           worksOnHoliday: calendarType === WorkingCalendarType.EVERY_DAY,
         },
         create: {
           brandId: brand.id,
           processId: process.id,
           calendarType,
-          worksOnSunday: calendarType === WorkingCalendarType.EVERY_DAY,
+          worksOnSunday: [
+            WorkingCalendarType.EVERY_DAY,
+            WorkingCalendarType.EXCEPT_PUBLIC_HOLIDAYS,
+          ].includes(calendarType),
           worksOnHoliday: calendarType === WorkingCalendarType.EVERY_DAY,
         },
       });
