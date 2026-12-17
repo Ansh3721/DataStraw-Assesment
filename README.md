@@ -154,6 +154,47 @@ After configuring a valid database URL and starting the services:
 
 Run `npm run db:deploy` before bootstrapping the first manager. Only run migrations against the intended database, and do not share temporary credentials in build logs.
 
-## Next steps
+## Submission and deployment checklist
 
-Remaining Phase 5 work: verify the migration and bootstrap flow in the target database, run end-to-end tests for manager and employee workflows, complete a security review, and verify the protected Vercel deployment.
+| Deliverable | Status |
+| --- | --- |
+| Publicly accessible application | [https://datastraw-assesment-o3zx.vercel.app/](https://datastraw-assesment-o3zx.vercel.app/) |
+| GitHub source and setup instructions | Complete |
+| README and `.env.example` files | Complete |
+| 3–5 minute demo walkthrough | See [DEMO.md](./DEMO.md) |
+| Architecture and approach note | See [APPROACH.md](./APPROACH.md) |
+| LinkedIn profile | [https://www.linkedin.com/in/ansh3721/](https://www.linkedin.com/in/ansh3721/) |
+
+## Technical interview answers
+
+### 1. Why PostgreSQL and how are many-to-many relationships modeled?
+
+PostgreSQL is used for transactional scheduling data and strong relational constraints. Neon provides a hosted PostgreSQL service. Many-to-many relationships use explicit join models: `EmployeeBrandProcessAssignment` joins `Employee` to `BrandProcess`, and `BrandProcess` joins `Brand` to `Process`. The join models preserve which employees can cover which combinations and also record extra metadata or constraints without duplicating catalog data.
+
+### 2. How does the scheduling algorithm work?
+
+The generator processes each operational date in the target month. It finds operational brand/process combinations, filters employees by active status, assigned capability, weekly off, approved leave, and explicit availability, and orders candidates by eligible headcount and deterministic tie-breakers. It balances unique worked dates across employees; preferences are soft tie-breakers only. A candidate is blocked from a second brand on the same date, but can be assigned to multiple processes belonging to that same brand.
+
+### 3. How do you guarantee that a generated roster satisfies hard constraints?
+
+Generation applies eligibility constraints and the maximum-one-brand-per-employee rule. The separate validator then rechecks coverage, employee/assignment validity, leave, weekly offs, operating calendars, availability, and incompatible multi-brand assignments. It stores `ERROR` conflicts and `WARNING` conflicts. A roster cannot be published while `ERROR` conflicts remain. Manual draft edits are revalidated, and edits that introduce or worsen hard conflicts require explicit confirmation.
+
+### 4. What happens when a single-resource brand employee takes leave?
+
+Approved leave removes that employee as eligible for the leave dates. The generator records no work for that employee and the validator detects the existing or newly generated staffing gap. The conflict includes the affected brand/process/date and configured backup employee IDs when available. Generation does not silently invent staffing: the manager must assign an eligible backup or revise the requirement.
+
+### 5. How do you avoid incompatible responsibilities?
+
+Actual assignments are compared by brand and date. Multiple processes within one brand are not treated as double-booked because the application creates one employee-day capacity unit and separate process assignments. The validator raises `INCOMPATIBLE_ASSIGNMENT` only when one employee is assigned to multiple different brands on the same date. Employee eligibility is also checked against the exact brand/process assignment.
+
+### 6. How do you handle insufficient employees?
+
+The validator calculates distinct eligible employees assigned to each operational brand/process and compares that count with the applicable coverage rule. Missing coverage rules default to one required employee but produce a hard `COVERAGE_MISSING` conflict until configured. `INSUFFICIENT_STAFFING` conflicts include available configured backup employee IDs and prevent publishing.
+
+### 7. Can you regenerate only the affected part of a roster?
+
+Changes to leave, availability, weekly offs, preferences, assignments, operating calendars, holidays, and coverage rules revalidate only rosters overlapping the changed date range when possible; the full saved roster set is revalidated for configuration changes that affect every date. Draft entries are preserved rather than regenerated automatically. `POST /api/rosters/:id/validate` performs a fresh validation, and manual edits call the validator immediately. Full month regeneration remains a separate, versioned draft operation.
+
+### 8. How would you scale to 100 employees and 100 brands?
+
+The normalized schema already supports indexed employee, brand/process, coverage, leave, availability, and roster lookups. Prisma transactions keep writes consistent. For scale, production work would add pagination and targeted indexes, move expensive validation/generation to a queue, use row/operation limits and bounded conflict payloads, cache stable catalog data, and consider read replicas or partitioning for large roster history. The greedy scheduler should be benchmarked and replaced or supplemented by an optimization step only if monthly runtimes or constraint quality require it.
