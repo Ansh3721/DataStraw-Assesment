@@ -18,7 +18,9 @@
     "db:deploy": "prisma migrate deploy",
     "db:seed": "prisma db seed",
     "db:studio": "prisma studio",
-    "auth:bootstrap-manager": "node scripts/bootstrap-manager.js"
+    "db:reset-demo": "node scripts/reset-demo.js",
+    "auth:bootstrap-manager": "node scripts/bootstrap-manager.js",
+    "auth:reset-manager-password": "node scripts/reset-manager-password.js"
   },
   "dependencies": {
     "@prisma/client": "^6.19.0",

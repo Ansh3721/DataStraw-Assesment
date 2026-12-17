@@ -109,6 +109,7 @@ export function ManagerWorkspace({ user, onSignOut }) {
   const [dashboard, setDashboard] = useState(null);
   const [rosters, setRosters] = useState([]);
   const [employees, setEmployees] = useState([]);
+  const [pods, setPods] = useState([]);
   const [brandProcesses, setBrandProcesses] = useState([]);
   const [teamAssignments, setTeamAssignments] = useState([]);
   const [brands, setBrands] = useState([]);
@@ -123,6 +124,24 @@ export function ManagerWorkspace({ user, onSignOut }) {
   const [month, setMonth] = useState(today.getMonth() + 1);
   const [rosterFilter, setRosterFilter] = useState('all');
   const [teamSearch, setTeamSearch] = useState('');
+  const [teamStatus, setTeamStatus] = useState('ACTIVE');
+  const [teamPod, setTeamPod] = useState('all');
+  const [employeeModal, setEmployeeModal] = useState('');
+  const [employeeForm, setEmployeeForm] = useState({
+    id: '',
+    employeeCode: '',
+    firstName: '',
+    lastName: '',
+    email: '',
+    timezone: 'Asia/Kolkata',
+    podId: '',
+  });
+  const [selectedEmployee, setSelectedEmployee] = useState(null);
+  const [weeklyOffs, setWeeklyOffs] = useState([]);
+  const [preferences, setPreferences] = useState([]);
+  const [profileAssignmentId, setProfileAssignmentId] = useState('');
+  const [podModal, setPodModal] = useState(false);
+  const [podForm, setPodForm] = useState({ id: '', name: '', description: '', leadEmployeeId: '' });
   const [leaveFilter, setLeaveFilter] = useState('PENDING');
   const [loading, setLoading] = useState(true);
   const [rosterLoading, setRosterLoading] = useState(false);
@@ -159,10 +178,11 @@ export function ManagerWorkspace({ user, onSignOut }) {
     setLoading(true);
     setError('');
     try {
-      const [summary, rosterPage, employeePage, brandProcessPage, leavePage, availabilityPage, brandPage, processPage, coveragePage, assignmentPage, accountPage] = await Promise.all([
+      const [summary, rosterPage, employeePage, podPage, brandProcessPage, leavePage, availabilityPage, brandPage, processPage, coveragePage, assignmentPage, accountPage] = await Promise.all([
         getData('/summary'),
         getData(`/rosters${listQuery()}`),
-        getData(`/employees${listQuery({ status: 'ACTIVE' })}`),
+        getData(`/employees${listQuery()}`),
+        getData(`/pods${listQuery()}`),
         getData(`/brand-processes${listQuery()}`),
         getData(`/leaves${listQuery()}`),
         getData(`/availability${listQuery()}`),
@@ -175,6 +195,7 @@ export function ManagerWorkspace({ user, onSignOut }) {
       setDashboard(summary);
       setRosters(rosterPage);
       setEmployees(employeePage);
+      setPods(podPage);
       setBrandProcesses(brandProcessPage);
       setBrands(brandPage);
       setProcesses(processPage);
@@ -249,6 +270,180 @@ export function ManagerWorkspace({ user, onSignOut }) {
     } finally {
       setBusyAction('');
     }
+  };
+
+  const openCreateEmployee = () => {
+    setEmployeeForm({
+      id: '',
+      employeeCode: '',
+      firstName: '',
+      lastName: '',
+      email: '',
+      timezone: 'Asia/Kolkata',
+      podId: '',
+      status: 'ACTIVE',
+    });
+    setEmployeeModal('create');
+  };
+
+  const openEditEmployee = (employee) => {
+    setEmployeeForm({
+      id: employee.id,
+      employeeCode: employee.employeeCode,
+      firstName: employee.firstName,
+      lastName: employee.lastName,
+      email: employee.email,
+      timezone: employee.timezone || 'Asia/Kolkata',
+      podId: employee.pod?.id || '',
+      status: employee.status,
+    });
+    setEmployeeModal('edit');
+  };
+
+  const openEmployeeProfile = async (employee) => {
+    setEmployeeModal('profile');
+    setSelectedEmployee(null);
+    try {
+      const [detail, offs, prefResult] = await Promise.all([
+        getData(`/employees/${employee.id}`),
+        getData(`/employees/${employee.id}/weekly-offs`),
+        getData(`/employees/${employee.id}/preferences`),
+      ]);
+      setSelectedEmployee(detail);
+      setWeeklyOffs(offs.map((item) => item.dayOfWeek));
+      setPreferences(prefResult.map((item) => ({
+        dayOfWeek: item.dayOfWeek,
+        preference: item.preference,
+        note: item.note || '',
+      })));
+      setProfileAssignmentId(detail.assignments?.[0]?.brandProcessId || brandProcesses[0]?.id || '');
+    } catch (requestError) {
+      setEmployeeModal('');
+      setError(formatError(requestError));
+    }
+  };
+
+  const submitEmployee = async (event) => {
+    event.preventDefault();
+    const payload = {
+      employeeCode: employeeForm.employeeCode,
+      firstName: employeeForm.firstName,
+      lastName: employeeForm.lastName,
+      email: employeeForm.email,
+      timezone: employeeForm.timezone,
+      podId: employeeForm.podId || null,
+      ...(employeeModal === 'edit' ? { status: employeeForm.status } : {}),
+    };
+    await runAction(
+      'employee',
+      () => apiRequest(
+        employeeModal === 'edit'
+          ? `/employees/${employeeForm.id}`
+          : '/employees',
+        {
+          method: employeeModal === 'edit' ? 'PATCH' : 'POST',
+          body: JSON.stringify(payload),
+        },
+      ),
+      employeeModal === 'edit' ? 'Employee details updated.' : 'Employee added.',
+    );
+    setEmployeeModal('');
+  };
+
+  const deactivateEmployee = async (employee) => {
+    if (!window.confirm(`Deactivate ${fullName(employee)}? This revokes their login and removes them from future scheduling.`)) return;
+    await runAction(
+      `employee-status-${employee.id}`,
+      () => apiRequest(`/employees/${employee.id}`, { method: 'DELETE' }),
+      'Employee deactivated.',
+    );
+    setEmployeeModal('');
+  };
+
+  const reactivateEmployee = async (employee) => {
+    await runAction(
+      `employee-status-${employee.id}`,
+      () => apiRequest(`/employees/${employee.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status: 'ACTIVE' }),
+      }),
+      'Employee reactivated.',
+    );
+    setEmployeeModal('');
+  };
+
+  const saveEmployeeSchedule = async () => {
+    await runAction(
+      'employee-schedule',
+      async () => {
+        await apiRequest(`/employees/${selectedEmployee.id}/weekly-offs`, {
+          method: 'PUT',
+          body: JSON.stringify({ daysOfWeek: weeklyOffs }),
+        });
+        await apiRequest(`/employees/${selectedEmployee.id}/preferences`, {
+          method: 'PUT',
+          body: JSON.stringify({ preferences }),
+        });
+      },
+      'Weekly offs and preferences updated.',
+    );
+  };
+
+  const addProfileAssignment = async () => {
+    if (!profileAssignmentId) return;
+    await runAction(
+      'profile-assignment',
+      () => apiRequest('/assignments', {
+        method: 'POST',
+        body: JSON.stringify({
+          employeeId: selectedEmployee.id,
+          brandProcessId: profileAssignmentId,
+        }),
+      }),
+      'Brand and process assignment added.',
+    );
+    await openEmployeeProfile(selectedEmployee);
+  };
+
+  const removeProfileAssignment = async (assignment) => {
+    await runAction(
+      `profile-assignment-${assignment.id}`,
+      () => apiRequest(`/assignments/${assignment.id}`, { method: 'DELETE' }),
+      'Brand and process assignment removed.',
+    );
+    await openEmployeeProfile(selectedEmployee);
+  };
+
+  const openPodModal = () => {
+    setPodForm({ id: '', name: '', description: '', leadEmployeeId: '' });
+    setPodModal(true);
+  };
+
+  const submitPod = async (event) => {
+    event.preventDefault();
+    await runAction(
+      'pod',
+      () => apiRequest(podForm.id ? `/pods/${podForm.id}` : '/pods', {
+        method: podForm.id ? 'PATCH' : 'POST',
+        body: JSON.stringify({
+          name: podForm.name,
+          description: podForm.description || null,
+          leadEmployeeId: podForm.leadEmployeeId || null,
+        }),
+      }),
+      podForm.id ? 'Pod updated.' : 'Pod added.',
+    );
+    setPodForm({ id: '', name: '', description: '', leadEmployeeId: '' });
+    setPodModal(false);
+  };
+
+  const deletePod = async (pod) => {
+    if (!window.confirm(`Delete ${pod.name}? Employees will become unassigned.`)) return;
+    await runAction(
+      `pod-${pod.id}`,
+      () => apiRequest(`/pods/${pod.id}`, { method: 'DELETE' }),
+      'Pod deleted.',
+    );
   };
 
   const generateRoster = async () => {
@@ -404,7 +599,20 @@ export function ManagerWorkspace({ user, onSignOut }) {
           ...(coverageForm.effectiveTo ? { effectiveTo: coverageForm.effectiveTo } : {}),
         };
       }
-      await apiRequest(path, { method: 'POST', body: JSON.stringify(payload) });
+      const response = await apiRequest(path, { method: 'POST', body: JSON.stringify(payload) });
+      if (configurationForm === 'brand') {
+        setBrands((current) => [...current, response.data].sort((left, right) => left.name.localeCompare(right.name)));
+      } else if (configurationForm === 'process') {
+        setProcesses((current) => [...current, response.data].sort((left, right) => left.name.localeCompare(right.name)));
+      } else if (configurationForm === 'brandProcess') {
+        setBrandProcesses((current) => [...current, response.data.brandProcess || response.data].sort((left, right) =>
+          `${left.brand?.name || ''}${left.process?.name || ''}`.localeCompare(`${right.brand?.name || ''}${right.process?.name || ''}`),
+        ));
+      } else if (configurationForm === 'assignment') {
+        setTeamAssignments((current) => [...current, response.data.assignment || response.data]);
+      } else if (configurationForm === 'coverage') {
+        setCoverageRequirements((current) => [...current, response.data.coverageRequirement || response.data]);
+      }
       setConfigurationForm('');
       setBrandForm({ name: '', description: '' });
       setProcessForm({ name: '', code: '', description: '' });
@@ -438,11 +646,12 @@ export function ManagerWorkspace({ user, onSignOut }) {
   )), [rosters, rosterFilter]);
   const filteredEmployees = useMemo(() => {
     const search = teamSearch.trim().toLowerCase();
-    if (!search) return employees;
     return employees.filter((employee) => (
-      `${fullName(employee)} ${employee.email} ${employee.employeeCode}`.toLowerCase().includes(search)
+      (teamStatus === 'all' || employee.status === teamStatus)
+      && (teamPod === 'all' || (teamPod === 'unassigned' ? !employee.pod : employee.pod?.id === teamPod))
+      && (!search || `${fullName(employee)} ${employee.email} ${employee.employeeCode}`.toLowerCase().includes(search))
     ));
-  }, [employees, teamSearch]);
+  }, [employees, teamSearch, teamStatus, teamPod]);
   const filteredLeaves = useMemo(() => (
     leaveFilter === 'all' ? leaves : leaves.filter((leave) => leave.status === leaveFilter)
   ), [leaves, leaveFilter]);
@@ -553,14 +762,24 @@ export function ManagerWorkspace({ user, onSignOut }) {
           {activePage === 'team' && (
             <TeamPage
               employees={filteredEmployees}
+              allEmployees={employees}
+              pods={pods}
               search={teamSearch}
               onSearch={setTeamSearch}
+              statusFilter={teamStatus}
+              onStatusFilter={setTeamStatus}
+              podFilter={teamPod}
+              onPodFilter={setTeamPod}
               activeCount={employees.length}
               brandProcesses={brandProcesses}
               accounts={accounts}
               busyAction={busyAction}
               onManageAccount={manageEmployeeAccount}
               onNavigate={setActivePage}
+              onCreateEmployee={openCreateEmployee}
+              onOpenProfile={openEmployeeProfile}
+              onEditEmployee={openEditEmployee}
+              onManagePods={openPodModal}
             />
           )}
           {activePage === 'availability' && (
@@ -640,6 +859,129 @@ export function ManagerWorkspace({ user, onSignOut }) {
             <label>Note <span className="optional-label">Optional</span><textarea rows="2" maxLength="500" value={availabilityForm.note} onChange={(event) => setAvailabilityForm({ ...availabilityForm, note: event.target.value })} /></label>
             <div className="modal-actions"><button type="button" className="button button-quiet" onClick={() => setShowAvailabilityForm(false)}>Cancel</button><button className="button button-primary" disabled={busyAction === 'availability'}>{busyAction === 'availability' ? 'Saving…' : 'Save availability'}</button></div>
           </form>
+        </Modal>
+      )}
+
+      {(employeeModal === 'create' || employeeModal === 'edit') && (
+        <Modal title={employeeModal === 'create' ? 'Add employee' : 'Edit employee'} onClose={() => setEmployeeModal('')}>
+          <form className="form-stack" onSubmit={submitEmployee}>
+            <div className="form-grid">
+              <label>First name<input required maxLength="80" value={employeeForm.firstName} onChange={(event) => setEmployeeForm({ ...employeeForm, firstName: event.target.value })} /></label>
+              <label>Last name<input required maxLength="80" value={employeeForm.lastName} onChange={(event) => setEmployeeForm({ ...employeeForm, lastName: event.target.value })} /></label>
+            </div>
+            <div className="form-grid">
+              <label>Employee code<input required maxLength="32" value={employeeForm.employeeCode} onChange={(event) => setEmployeeForm({ ...employeeForm, employeeCode: event.target.value })} /></label>
+              <label>Timezone<input required maxLength="64" value={employeeForm.timezone} onChange={(event) => setEmployeeForm({ ...employeeForm, timezone: event.target.value })} /></label>
+            </div>
+            <label>Work email<input type="email" required maxLength="254" value={employeeForm.email} onChange={(event) => setEmployeeForm({ ...employeeForm, email: event.target.value })} /></label>
+            <label>Pod<select value={employeeForm.podId} onChange={(event) => setEmployeeForm({ ...employeeForm, podId: event.target.value })}><option value="">Unassigned</option>{pods.map((pod) => <option key={pod.id} value={pod.id}>{pod.name}</option>)}</select></label>
+            {employeeModal === 'edit' && (
+              <label>Status<select value={employeeForm.status} onChange={(event) => setEmployeeForm({ ...employeeForm, status: event.target.value })}><option value="ACTIVE">Active</option><option value="INACTIVE">Inactive</option></select></label>
+            )}
+            <div className="modal-actions"><button type="button" className="button button-quiet" onClick={() => setEmployeeModal('')}>Cancel</button><button className="button button-primary" disabled={busyAction === 'employee'}>{busyAction === 'employee' ? 'Saving…' : 'Save employee'}</button></div>
+          </form>
+        </Modal>
+      )}
+
+      {employeeModal === 'profile' && (
+        <Modal title={selectedEmployee ? `${fullName(selectedEmployee)} profile` : 'Loading employee profile'} onClose={() => setEmployeeModal('')}>
+          {!selectedEmployee
+            ? <Loading label="Loading employee data" />
+            : (
+              <div className="employee-profile">
+                <div className="profile-summary">
+                  <Avatar employee={selectedEmployee} />
+                  <div><strong>{fullName(selectedEmployee)}</strong><small>{selectedEmployee.employeeCode} · {selectedEmployee.email}</small></div>
+                  <span className={`table-status ${selectedEmployee.status === 'INACTIVE' ? 'table-status-inactive' : ''}`}><i /> {selectedEmployee.status}</span>
+                </div>
+                <div className="form-grid profile-actions">
+                  <button className="button button-secondary" onClick={() => openEditEmployee(selectedEmployee)}>Edit details</button>
+                  {selectedEmployee.status === 'ACTIVE'
+                    ? <button className="button button-danger" onClick={() => deactivateEmployee(selectedEmployee)}>Deactivate</button>
+                    : <button className="button button-primary" onClick={() => reactivateEmployee(selectedEmployee)}>Reactivate</button>}
+                </div>
+
+                <div className="profile-section">
+                  <h3>Pod and assignment</h3>
+                  <p>{selectedEmployee.pod?.name || 'No pod assigned'} · {selectedEmployee.timezone}</p>
+                  <div className="profile-assignment-list">
+                    {selectedEmployee.assignments?.map((assignment) => (
+                      <div className="profile-assignment-row" key={assignment.id}>
+                        <span><strong>{assignment.brandProcess.brand.name}</strong><small>{assignment.brandProcess.process.name}</small></span>
+                        <button className="icon-button" aria-label="Remove assignment" onClick={() => removeProfileAssignment(assignment)}><X size={14} /></button>
+                      </div>
+                    ))}
+                    {!selectedEmployee.assignments?.length && <span className="muted-text">No brand/process assignments</span>}
+                  </div>
+                  <div className="form-grid">
+                    <select aria-label="Add brand and process" value={profileAssignmentId} onChange={(event) => setProfileAssignmentId(event.target.value)}>
+                      <option value="">Select workstream</option>
+                      {brandProcesses.map((item) => <option key={item.id} value={item.id}>{item.brand.name} · {item.process.name}</option>)}
+                    </select>
+                    <button className="button button-secondary" disabled={!profileAssignmentId || busyAction === 'profile-assignment'} onClick={addProfileAssignment}>Add assignment</button>
+                  </div>
+                </div>
+
+                <div className="profile-section">
+                  <h3>Weekly off</h3>
+                  <div className="weekday-checks">
+                    {['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'].map((day, index) => (
+                      <label key={day}><input type="checkbox" checked={weeklyOffs.includes(index)} onChange={(event) => setWeeklyOffs((current) => event.target.checked ? [...new Set([...current, index])] : current.filter((dayIndex) => dayIndex !== index))} /> {day}</label>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="profile-section">
+                  <h3>Scheduling preferences</h3>
+                  {preferences.map((preference, index) => (
+                    <div className="form-grid preference-row" key={`${preference.dayOfWeek}-${preference.preference}-${index}`}>
+                      <select value={preference.dayOfWeek} onChange={(event) => setPreferences((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, dayOfWeek: Number(event.target.value) } : item))}>
+                        {['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'].map((day, dayIndex) => <option key={day} value={dayIndex}>{day}</option>)}
+                      </select>
+                      <select value={preference.preference} onChange={(event) => setPreferences((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, preference: event.target.value } : item))}>
+                        <option value="PREFERRED_WEEKLY_OFF">Preferred weekly off</option>
+                        <option value="PREFERRED_WORKING_DAY">Preferred working day</option>
+                      </select>
+                      <button className="icon-button" aria-label="Remove preference" onClick={() => setPreferences((current) => current.filter((_, itemIndex) => itemIndex !== index))}><X size={14} /></button>
+                    </div>
+                  ))}
+                  {preferences.length < 14 && (
+                    <button className="button button-secondary button-small" onClick={() => setPreferences((current) => [...current, { dayOfWeek: 1, preference: 'PREFERRED_WORKING_DAY', note: '' }])}><Plus size={14} /> Add preference</button>
+                  )}
+                </div>
+
+                <div className="modal-actions">
+                  <button className="button button-quiet" onClick={() => setEmployeeModal('')}>Close</button>
+                  <button className="button button-primary" disabled={busyAction === 'employee-schedule'} onClick={saveEmployeeSchedule}>{busyAction === 'employee-schedule' ? 'Saving…' : 'Save schedule settings'}</button>
+                </div>
+              </div>
+            )}
+        </Modal>
+      )}
+
+      {podModal && (
+        <Modal title="Manage pods" onClose={() => setPodModal(false)}>
+          <div className="form-stack">
+            <div className="pod-list">
+              {pods.map((pod) => (
+                <div className="profile-assignment-row" key={pod.id}>
+                  <span><strong>{pod.name}</strong><small>{pod.description || 'No description'} · {pod._count?.employees ?? 0} employees</small></span>
+                  <div className="pod-actions">
+                    <button className="icon-button" aria-label={`Edit ${pod.name}`} onClick={() => setPodForm({ id: pod.id, name: pod.name, description: pod.description || '', leadEmployeeId: pod.leadEmployeeId || '' })}>Edit</button>
+                    <button className="icon-button" aria-label={`Delete ${pod.name}`} onClick={() => deletePod(pod)}><X size={14} /></button>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <form className="form-stack" onSubmit={submitPod}>
+              <label>Pod name<input required maxLength="100" value={podForm.name} onChange={(event) => setPodForm({ ...podForm, name: event.target.value })} /></label>
+              <label>Description <span className="optional-label">Optional</span><input maxLength="500" value={podForm.description} onChange={(event) => setPodForm({ ...podForm, description: event.target.value })} /></label>
+              {podForm.id && (
+                <label>Pod lead<select value={podForm.leadEmployeeId} onChange={(event) => setPodForm({ ...podForm, leadEmployeeId: event.target.value })}><option value="">No lead</option>{employees.filter((employee) => employee.pod?.id === podForm.id && employee.status === 'ACTIVE').map((employee) => <option key={employee.id} value={employee.id}>{fullName(employee)}</option>)}</select></label>
+              )}
+              <div className="modal-actions"><button type="button" className="button button-quiet" onClick={() => setPodForm({ id: '', name: '', description: '', leadEmployeeId: '' })}>Clear</button><button className="button button-primary" disabled={busyAction === 'pod'}>{busyAction === 'pod' ? 'Saving…' : podForm.id ? 'Update pod' : 'Add pod'}</button></div>
+            </form>
+          </div>
         </Modal>
       )}
 
@@ -967,21 +1309,90 @@ function RosterPage({ rosters, allRosters, filter, onFilter, selectedRosterId, o
 
 function TeamPage({
   employees,
+  allEmployees,
+  pods,
   search,
   onSearch,
+  statusFilter,
+  onStatusFilter,
+  podFilter,
+  onPodFilter,
   activeCount,
   brandProcesses,
   accounts,
   busyAction,
   onManageAccount,
   onNavigate,
+  onCreateEmployee,
+  onOpenProfile,
+  onEditEmployee,
+  onManagePods,
 }) {
   const accountByEmployee = new Map(accounts.map((account) => [account.employee?.id, account]));
   return (
     <>
-      <PageHeading eyebrow="PEOPLE & WORKLOAD" title="Your team" description="A clear view of the people and workstreams that keep things moving." actions={<button className="button button-primary" onClick={() => onNavigate('availability')}><Plus size={16} /> Manage availability</button>} />
-      <section className="metric-grid team-metrics"><MetricCard label="Active people" value={activeCount} change="Available for scheduling" icon={Users} tone="violet" /><MetricCard label="Pods" value={new Set(employees.map((employee) => employee.pod?.id).filter(Boolean)).size} change="Teams represented" icon={Command} tone="blue" /><MetricCard label="Workstreams" value={brandProcesses.length} change="Brand and process pairs" icon={Activity} tone="green" /><MetricCard label="Unassigned" value={employees.filter((employee) => !employee.pod).length} change="Not in a pod" icon={CircleAlert} tone="amber" /></section>
-      <section className="panel directory-panel"><div className="panel-heading directory-heading"><div><h2>Team directory</h2><p>{employees.length} active team members</p></div><div className="directory-tools"><label className="search-field"><Search size={16} /><input placeholder="Search people…" value={search} onChange={(event) => onSearch(event.target.value)} /><kbd>⌘ K</kbd></label><button className="select-button"><Filter size={14} /> Filter <ChevronDown size={13} /></button></div></div><div className="table-scroll"><table><thead><tr><th>NAME</th><th>TEAM</th><th>WORK EMAIL</th><th>ASSIGNMENTS</th><th>STATUS</th><th>LOGIN</th></tr></thead><tbody>{employees.map((employee) => { const account = accountByEmployee.get(employee.id); return <tr key={employee.id}><td><div className="employee-cell"><Avatar employee={employee} size="small" /><span><strong>{fullName(employee)}</strong><small>{employee.employeeCode}</small></span></div></td><td>{employee.pod?.name || <span className="muted-text">No pod assigned</span>}</td><td>{employee.email}</td><td><span className="assignment-count">{employee._count?.assignments ?? '—'} workstreams</span></td><td><span className="table-status"><i /> Active</span></td><td><button className="button button-secondary button-small" disabled={busyAction === `account-${employee.id}`} onClick={() => onManageAccount(employee)}>{account ? 'Reset password' : 'Create login'}</button>{account?.mustChangePassword && <span className="table-subtext">Password setup required</span>}</td></tr>; })}</tbody></table>{employees.length === 0 && <EmptyState title="No team members found" description="Try a different search." />}</div></section>
+      <PageHeading
+        eyebrow="PEOPLE & WORKLOAD"
+        title="Your team"
+        description="Manage people, pods, logins, workstreams, and personal scheduling rules."
+        actions={
+          <>
+            <button className="button button-secondary" onClick={onManagePods}><Settings2 size={16} /> Manage pods</button>
+            <button className="button button-primary" onClick={onCreateEmployee}><Plus size={16} /> Add employee</button>
+          </>
+        }
+      />
+      <section className="metric-grid team-metrics">
+        <MetricCard label="Active people" value={allEmployees.filter((employee) => employee.status === 'ACTIVE').length} change="Available for scheduling" icon={Users} tone="violet" />
+        <MetricCard label="Pods" value={pods.length} change="Teams represented" icon={Command} tone="blue" />
+        <MetricCard label="Workstreams" value={brandProcesses.length} change="Brand and process pairs" icon={Activity} tone="green" />
+        <MetricCard label="Unassigned" value={allEmployees.filter((employee) => employee.status === 'ACTIVE' && !employee.pod).length} change="Not in a pod" icon={CircleAlert} tone="amber" />
+      </section>
+      <section className="panel directory-panel">
+        <div className="panel-heading directory-heading">
+          <div><h2>Team directory</h2><p>{employees.length} matching team members</p></div>
+          <div className="directory-tools">
+            <label className="search-field"><Search size={16} /><input placeholder="Search people…" value={search} onChange={(event) => onSearch(event.target.value)} /><kbd>⌘ K</kbd></label>
+            <select className="select-button team-filter" aria-label="Filter by status" value={statusFilter} onChange={(event) => onStatusFilter(event.target.value)}>
+              <option value="ACTIVE">Active</option>
+              <option value="INACTIVE">Inactive</option>
+              <option value="all">All statuses</option>
+            </select>
+            <select className="select-button team-filter" aria-label="Filter by pod" value={podFilter} onChange={(event) => onPodFilter(event.target.value)}>
+              <option value="all">All pods</option>
+              <option value="unassigned">Unassigned</option>
+              {pods.map((pod) => <option key={pod.id} value={pod.id}>{pod.name}</option>)}
+            </select>
+          </div>
+        </div>
+        <div className="table-scroll">
+          <table>
+            <thead><tr><th>NAME</th><th>TEAM</th><th>WORK EMAIL</th><th>ASSIGNMENTS</th><th>STATUS</th><th>LOGIN</th><th /></tr></thead>
+            <tbody>
+              {employees.map((employee) => {
+                const account = accountByEmployee.get(employee.id);
+                return (
+                  <tr key={employee.id}>
+                    <td><button className="employee-profile-button" onClick={() => onOpenProfile(employee)}><div className="employee-cell"><Avatar employee={employee} size="small" /><span><strong>{fullName(employee)}</strong><small>{employee.employeeCode}</small></span></div></button></td>
+                    <td>{employee.pod?.name || <span className="muted-text">No pod assigned</span>}</td>
+                    <td>{employee.email}</td>
+                    <td><span className="assignment-count">{employee._count?.assignments ?? '—'} workstreams</span></td>
+                    <td><span className={`table-status ${employee.status === 'INACTIVE' ? 'table-status-inactive' : ''}`}><i /> {employee.status === 'INACTIVE' ? 'Inactive' : 'Active'}</span></td>
+                    <td>
+                      {employee.status === 'ACTIVE'
+                        ? <button className="button button-secondary button-small" disabled={busyAction === `account-${employee.id}`} onClick={() => onManageAccount(employee)}>{account ? 'Reset password' : 'Create login'}</button>
+                        : <span className="muted-text">Unavailable</span>}
+                      {account?.mustChangePassword && <span className="table-subtext">Password setup required</span>}
+                    </td>
+                    <td><button className="icon-button row-action" aria-label={`Edit ${fullName(employee)}`} onClick={() => onEditEmployee(employee)}><Ellipsis size={18} /></button></td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          {employees.length === 0 && <EmptyState title="No team members found" description="Try changing the search or filters." />}
+        </div>
+      </section>
     </>
   );
 }
@@ -1005,20 +1416,19 @@ function ConfigurationPage({ brands, processes, brandProcesses, coverageRequirem
       <div className="config-callout"><span className="config-callout-icon"><Settings2 size={17} /></span><span><strong>Start with your workstreams</strong><small>Connect a brand to a process, then define the minimum staffing coverage for its operating days.</small></span></div>
       <section className="config-grid">
         <ConfigCard title="Brands" description="Business lines in your workspace" count={brands.length} actionLabel="Add brand" onAction={() => onCreate('brand')}>
-          {brands.length ? <div className="config-list">{brands.slice(0, 6).map((brand) => <div className="config-row" key={brand.id}><span className="config-avatar brand-config-avatar">{brand.name.slice(0, 1).toUpperCase()}</span><span className="config-row-copy"><strong>{brand.name}</strong><small>{brand._count?.processes || 0} connected process{brand._count?.processes === 1 ? '' : 'es'}</small></span><span className={`config-active ${brand.isActive ? '' : 'inactive'}`}>{brand.isActive ? 'Active' : 'Archived'}</span></div>)}</div> : <ConfigEmpty description="Create your first brand to start setting up workstreams." />}
+          {brands.length ? <div className="config-list">{brands.map((brand) => <div className="config-row" key={brand.id}><span className="config-avatar brand-config-avatar">{brand.name.slice(0, 1).toUpperCase()}</span><span className="config-row-copy"><strong>{brand.name}</strong><small>{brand._count?.processes || 0} connected process{brand._count?.processes === 1 ? '' : 'es'}</small></span><span className={`config-active ${brand.isActive ? '' : 'inactive'}`}>{brand.isActive ? 'Active' : 'Archived'}</span></div>)}</div> : <ConfigEmpty description="Create your first brand to start setting up workstreams." />}
         </ConfigCard>
         <ConfigCard title="Processes" description="Types of work managed by your teams" count={processes.length} actionLabel="Add process" onAction={() => onCreate('process')}>
-          {processes.length ? <div className="config-list">{processes.slice(0, 6).map((process) => <div className="config-row" key={process.id}><span className="config-avatar process-config-avatar"><Activity size={15} /></span><span className="config-row-copy"><strong>{process.name}</strong><small>{process.code} · {process._count?.brands || 0} brand{process._count?.brands === 1 ? '' : 's'}</small></span><span className={`config-active ${process.isActive ? '' : 'inactive'}`}>{process.isActive ? 'Active' : 'Archived'}</span></div>)}</div> : <ConfigEmpty description="Add a process, such as Support or Quality Review." />}
+          {processes.length ? <div className="config-list">{processes.map((process) => <div className="config-row" key={process.id}><span className="config-avatar process-config-avatar"><Activity size={15} /></span><span className="config-row-copy"><strong>{process.name}</strong><small>{process.code} · {process._count?.brands || 0} brand{process._count?.brands === 1 ? '' : 's'}</small></span><span className={`config-active ${process.isActive ? '' : 'inactive'}`}>{process.isActive ? 'Active' : 'Archived'}</span></div>)}</div> : <ConfigEmpty description="Add a process, such as Support or Quality Review." />}
         </ConfigCard>
         <ConfigCard title="Brand · process workstreams" description="Operating calendars and assigned capacity" count={brandProcesses.length} actionLabel="Connect" onAction={() => onCreate('brandProcess')}>
-          {brandProcesses.length ? <div className="config-list">{brandProcesses.slice(0, 7).map((item) => <div className="config-row" key={item.id}><span className="config-avatar workstream-config-avatar"><Command size={15} /></span><span className="config-row-copy"><strong>{item.brand.name} <span className="config-separator">/</span> {item.process.name}</strong><small>{item.calendarType.toLowerCase().replaceAll('_', ' ')} · {item._count?.assignments || 0} assigned</small></span><span className="config-code">{item.process.code}</span></div>)}</div> : <ConfigEmpty description="Connect a brand and process to make a schedulable workstream." />}
+          {brandProcesses.length ? <div className="config-list">{brandProcesses.map((item) => <div className="config-row" key={item.id}><span className="config-avatar workstream-config-avatar"><Command size={15} /></span><span className="config-row-copy"><strong>{item.brand.name} <span className="config-separator">/</span> {item.process.name}</strong><small>{item.calendarType.toLowerCase().replaceAll('_', ' ')} · {item._count?.assignments || 0} assigned</small></span><span className="config-code">{item.process.code}</span></div>)}</div> : <ConfigEmpty description="Connect a brand and process to make a schedulable workstream." />}
         </ConfigCard>
         <ConfigCard title="Coverage requirements" description="Minimum staffing rules by day and date" count={coverageRequirements.length} actionLabel="Add rule" onAction={() => onCreate('coverage')}>
-          {coverageRequirements.length ? <div className="config-list">{coverageRequirements.slice(0, 7).map((rule) => <div className="config-row" key={rule.id}><span className="coverage-count">{rule.minimumStaff}</span><span className="config-row-copy"><strong>{rule.brandProcess.brand.name} <span className="config-separator">/</span> {rule.brandProcess.process.name}</strong><small>{rule.dayOfWeek === null ? 'Baseline · every day' : `${weekdays[rule.dayOfWeek]} requirement`}{rule.effectiveFrom ? ` · from ${formatShortDate(rule.effectiveFrom)}` : ''}</small></span><span className="config-active">Min. staff</span></div>)}</div> : <ConfigEmpty description="Set a minimum staff count for each workstream and operating day." />}
+          {coverageRequirements.length ? <div className="config-list">{coverageRequirements.map((rule) => <div className="config-row" key={rule.id}><span className="coverage-count">{rule.minimumStaff}</span><span className="config-row-copy"><strong>{rule.brandProcess.brand.name} <span className="config-separator">/</span> {rule.brandProcess.process.name}</strong><small>{rule.dayOfWeek === null ? 'Baseline · every day' : `${weekdays[rule.dayOfWeek]} requirement`}{rule.effectiveFrom ? ` · from ${formatShortDate(rule.effectiveFrom)}` : ''}</small></span><span className="config-active">Min. staff</span></div>)}</div> : <ConfigEmpty description="Set a minimum staff count for each workstream and operating day." />}
         </ConfigCard>
         <ConfigCard title="Team assignments" description="People eligible for each workstream" count={assignments.length} actionLabel="Assign team member" onAction={() => onCreate('assignment')}>
-          {assignments.length ? <div className="config-list">{assignments.slice(0, 8).map((assignment) => <div className="config-row" key={assignment.id}><Avatar employee={assignment.employee} size="small" /><span className="config-row-copy"><strong>{fullName(assignment.employee)}</strong><small>{assignment.brandProcess.brand.name} · {assignment.brandProcess.process.name}</small></span><button className="assignment-unlink" aria-label={`Remove ${fullName(assignment.employee)} from ${assignment.brandProcess.brand.name}`} title="Remove assignment" disabled={busyAction === `remove-assignment-${assignment.id}`} onClick={() => onRemoveAssignment(assignment)}><X size={13} /></button></div>)}</div> : <ConfigEmpty description="Assign active team members to workstreams so the scheduler can use them." />}
-          {assignments.length > 8 && <span className="config-overflow">Showing 8 of {assignments.length} assignments</span>}
+          {assignments.length ? <div className="config-list">{assignments.map((assignment) => <div className="config-row" key={assignment.id}><Avatar employee={assignment.employee} size="small" /><span className="config-row-copy"><strong>{fullName(assignment.employee)}</strong><small>{assignment.brandProcess.brand.name} · {assignment.brandProcess.process.name}</small></span><button className="assignment-unlink" aria-label={`Remove ${fullName(assignment.employee)} from ${assignment.brandProcess.brand.name}`} title="Remove assignment" disabled={busyAction === `remove-assignment-${assignment.id}`} onClick={() => onRemoveAssignment(assignment)}><X size={13} /></button></div>)}</div> : <ConfigEmpty description="Assign active team members to workstreams so the scheduler can use them." />}
         </ConfigCard>
       </section>
       {(brandProcesses.length === 0 || assignments.length === 0 || employees.length === 0) && <div className="config-footer-note"><CircleAlert size={15} /><span>Rosters can only cover workstreams when active people are assigned to them and available on that date. After changing assignments or rules, generate a new roster version to apply those changes.</span></div>}

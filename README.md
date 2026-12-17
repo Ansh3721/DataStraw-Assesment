@@ -127,6 +127,17 @@ npm run auth:bootstrap-manager
 Remove-Item Env:BOOTSTRAP_MANAGER_EMAIL
 ```
 
+If the manager account already exists and the password has been forgotten, reset it against the same database:
+
+```powershell
+cd Backend
+$env:BOOTSTRAP_MANAGER_EMAIL = 'your-email@example.com'
+npm run auth:reset-manager-password
+Remove-Item Env:BOOTSTRAP_MANAGER_EMAIL
+```
+
+The command generates a temporary password once, activates the existing manager account, requires a password change at the next sign-in, and revokes existing manager sessions.
+
 ## Scheduling engine (Phase 3)
 
 `POST /api/rosters/generate` creates a new versioned draft; it never overwrites an existing month. For each operational date/process, the greedy scheduler orders combinations by eligible headcount, then uses stable brand/process and employee identifiers as tie-breakers. It filters inactive staff, approved leave, weekly offs, and unavailable/comp-off dates; balances monthly workdays; and uses preferences only as soft tie-breakers. One employee can cover multiple processes for one brand on a date, but not multiple brands.
@@ -139,7 +150,17 @@ Manual edits are draft-only and immediately revalidated. If an edit adds or wors
 
 ## Seed data
 
-The seed is idempotent and uses fictional names/emails. It creates 30 employees across five pods, 20 brands (16 configured as single-resource brands and four with shared staffing), four operational processes, brand/process assignments, multiple calendar modes, coverage rules, weekly offs, public holidays, leave requests, availability exceptions, and a calendar exception. Demo dates are based on the next UTC calendar month.
+The seed is idempotent and uses fictional names/emails. It creates 30 employees across five pods, 20 brands (16 configured as single-resource brands and four with shared staffing), four operational processes, brand/process assignments, coverage rules, weekly offs, and one public holiday. Seeded workstreams are closed on Sundays and holidays, every process has enough assigned employees for its baseline coverage rule, and seeded employees take Sundays off. It does not seed approved/pending leave, availability exceptions, personal preferences, or calendar exceptions, so new generated rosters start without seed-created hard conflicts.
+
+To remove existing generated rosters and seed-provided constraints from a demo database, run:
+
+```powershell
+cd Backend
+$env:RESET_DEMO_DATABASE = 'YES'
+npm run db:reset-demo
+npm run db:seed
+Remove-Item Env:RESET_DEMO_DATABASE
+```
 
 ## Verify the application
 

@@ -95,6 +95,12 @@ async function update(prisma, id, data) {
     if (data.status === 'INACTIVE' && employee.status !== 'INACTIVE') {
       await revokeEmployeeSessions(tx, id);
     }
+    if (data.status === 'ACTIVE' && employee.status === 'INACTIVE') {
+      await tx.user.updateMany({
+        where: { employeeId: id },
+        data: { isActive: true },
+      });
+    }
     const updated = await tx.employee.update({
       where: { id },
       data,

@@ -2,9 +2,6 @@ const {
   PrismaClient,
   WorkingCalendarType,
   AvailabilityStatus,
-  PreferenceType,
-  LeaveType,
-  LeaveStatus,
 } = require('@prisma/client');
 
 const prisma = new PrismaClient();
@@ -37,6 +34,22 @@ const lastNames = [
 ];
 
 async function main() {
+  await prisma.leaveRequest.deleteMany({
+    where: { id: { in: ['seed-approved-leave', 'seed-pending-leave'] } },
+  });
+  await prisma.employeeSchedulingPreference.deleteMany({});
+  await prisma.employeeAvailability.deleteMany({
+    where: {
+      OR: [
+        { status: AvailabilityStatus.UNAVAILABLE },
+        { status: AvailabilityStatus.COMP_OFF },
+      ],
+    },
+  });
+  await prisma.brandProcessCalendarException.deleteMany({});
+  await prisma.publicHoliday.deleteMany({
+    where: { region: { in: ['COMPANY', 'WEST'] } },
+  });
   const pods = await Promise.all(
     ['Coastal', 'Highland', 'Metro', 'River', 'Summit'].map((name, index) =>
       prisma.pod.upsert({
@@ -104,31 +117,20 @@ async function main() {
 
     for (const processIndex of processIndexes) {
       const process = processRecords[processIndex];
-      const calendarType = [
-        WorkingCalendarType.EVERY_DAY,
-        WorkingCalendarType.EXCEPT_PUBLIC_HOLIDAYS,
-        WorkingCalendarType.SUNDAYS_AND_HOLIDAYS_OFF,
-        WorkingCalendarType.CUSTOM,
-      ][(brandIndex + processIndex) % 4];
+      const calendarType = WorkingCalendarType.SUNDAYS_AND_HOLIDAYS_OFF;
       const brandProcess = await prisma.brandProcess.upsert({
         where: { brandId_processId: { brandId: brand.id, processId: process.id } },
         update: {
           calendarType,
-          worksOnSunday: [
-            WorkingCalendarType.EVERY_DAY,
-            WorkingCalendarType.EXCEPT_PUBLIC_HOLIDAYS,
-          ].includes(calendarType),
-          worksOnHoliday: calendarType === WorkingCalendarType.EVERY_DAY,
+          worksOnSunday: false,
+          worksOnHoliday: false,
         },
         create: {
           brandId: brand.id,
           processId: process.id,
           calendarType,
-          worksOnSunday: [
-            WorkingCalendarType.EVERY_DAY,
-            WorkingCalendarType.EXCEPT_PUBLIC_HOLIDAYS,
-          ].includes(calendarType),
-          worksOnHoliday: calendarType === WorkingCalendarType.EVERY_DAY,
+          worksOnSunday: false,
+          worksOnHoliday: false,
         },
       });
       brandProcessRecords.push({ brandIndex, processIndex, brandProcess });
@@ -146,15 +148,7 @@ async function main() {
       employeeIndexes = Array.from({ length: teamSize }, (_, offset) => start + offset);
     }
 
-    const selectedEmployees = brandIndex < 16
-      ? employeeIndexes
-      : employeeIndexes.filter((employeeIndex, teamIndex) => (
-        processIndex === (brandIndex - 16) % 4
-          ? true
-          : (employeeIndex + processIndex + teamIndex) % 2 === 0
-      ));
-
-    for (const employeeIndex of selectedEmployees) {
+    for (const employeeIndex of employeeIndexes) {
       await prisma.employeeBrandProcessAssignment.upsert({
         where: {
           employeeId_brandProcessId: {
@@ -171,12 +165,15 @@ async function main() {
     }
 
     const baseStaff = brandIndex < 16 ? 1 : (brandIndex < 18 ? 2 : 3);
-    const coverageRules = [
-      { dayOfWeek: null, minimumStaff: baseStaff },
-      ...(brandIndex % 5 === 0
-        ? [{ dayOfWeek: 1, minimumStaff: baseStaff + 1 }]
-        : []),
-    ];
+    await prisma.coverageRequirement.deleteMany({
+      where: {
+        brandProcessId: brandProcess.id,
+        dayOfWeek: 1,
+        effectiveFrom: null,
+        effectiveTo: null,
+      },
+    });
+    const coverageRules = [{ dayOfWeek: null, minimumStaff: baseStaff }];
     for (const rule of coverageRules) {
       const existingRule = await prisma.coverageRequirement.findFirst({
         where: {
@@ -201,47 +198,15 @@ async function main() {
 
   const today = new Date();
   const nextMonthStart = dateOnly(today.getUTCFullYear(), today.getUTCMonth() + 1, 1);
-  for (let index = 0; index < employees.length; index += 1) {
-    const firstOff = index % 7;
-    await prisma.employeeWeeklyOff.upsert({
-      where: { employeeId_dayOfWeek: { employeeId: employees[index].id, dayOfWeek: firstOff } },
-      update: {},
-      create: { employeeId: employees[index].id, dayOfWeek: firstOff },
-    });
-    if (index % 3 === 0) {
-      const secondOff = (firstOff + 3) % 7;
-      await prisma.employeeWeeklyOff.upsert({
-        where: { employeeId_dayOfWeek: { employeeId: employees[index].id, dayOfWeek: secondOff } },
-        update: {},
-        create: { employeeId: employees[index].id, dayOfWeek: secondOff },
-      });
-    }
-
-    const preference = index % 2 === 0
-      ? PreferenceType.PREFERRED_WEEKLY_OFF
-      : PreferenceType.PREFERRED_WORKING_DAY;
-    const preferredDay = (firstOff + (index % 2 === 0 ? 1 : 2)) % 7;
-    await prisma.employeeSchedulingPreference.upsert({
-      where: {
-        employeeId_dayOfWeek_preference: {
-          employeeId: employees[index].id,
-          dayOfWeek: preferredDay,
-          preference,
-        },
-      },
-      update: {},
-      create: {
-        employeeId: employees[index].id,
-        dayOfWeek: preferredDay,
-        preference,
-        note: 'Non-binding scheduling preference for roster balancing',
-      },
-    });
-  }
+  await prisma.employeeWeeklyOff.deleteMany({
+    where: { employeeId: { in: employees.map((employee) => employee.id) } },
+  });
+  await prisma.employeeWeeklyOff.createMany({
+    data: employees.map((employee) => ({ employeeId: employee.id, dayOfWeek: 0 })),
+  });
 
   const publicHolidays = [
-    { date: nextMonthStart, name: 'Demo Company Holiday', region: 'COMPANY' },
-    { date: addDays(nextMonthStart, 14), name: 'Regional Operations Holiday', region: 'WEST' },
+    { date: addDays(nextMonthStart, 14), name: 'Demo Company Holiday', region: 'COMPANY' },
   ];
   for (const holiday of publicHolidays) {
     await prisma.publicHoliday.upsert({
@@ -251,80 +216,6 @@ async function main() {
     });
   }
 
-  await prisma.leaveRequest.upsert({
-    where: { id: 'seed-approved-leave' },
-    update: {},
-    create: {
-      id: 'seed-approved-leave',
-      employeeId: employees[0].id,
-      startDate: addDays(nextMonthStart, 4),
-      endDate: addDays(nextMonthStart, 5),
-      type: LeaveType.PLANNED,
-      status: LeaveStatus.APPROVED,
-      reason: 'Scheduled personal leave for roster validation demo',
-    },
-  });
-  await prisma.leaveRequest.upsert({
-    where: { id: 'seed-pending-leave' },
-    update: {},
-    create: {
-      id: 'seed-pending-leave',
-      employeeId: employees[1].id,
-      startDate: addDays(nextMonthStart, 9),
-      endDate: addDays(nextMonthStart, 9),
-      type: LeaveType.OTHER,
-      status: LeaveStatus.PENDING,
-      reason: 'Pending request for demo',
-    },
-  });
-
-  await prisma.employeeAvailability.upsert({
-    where: {
-      employeeId_date: {
-        employeeId: employees[2].id,
-        date: addDays(nextMonthStart, 7),
-      },
-    },
-    update: { status: AvailabilityStatus.UNAVAILABLE },
-    create: {
-      employeeId: employees[2].id,
-      date: addDays(nextMonthStart, 7),
-      status: AvailabilityStatus.UNAVAILABLE,
-      note: 'Unavailable for a scheduled appointment',
-    },
-  });
-  await prisma.employeeAvailability.upsert({
-    where: {
-      employeeId_date: {
-        employeeId: employees[3].id,
-        date: addDays(nextMonthStart, 11),
-      },
-    },
-    update: { status: AvailabilityStatus.COMP_OFF },
-    create: {
-      employeeId: employees[3].id,
-      date: addDays(nextMonthStart, 11),
-      status: AvailabilityStatus.COMP_OFF,
-      note: 'Earned compensatory day off',
-    },
-  });
-
-  const exceptionTarget = brandProcessRecords.find((record) => record.brandIndex === 0);
-  await prisma.brandProcessCalendarException.upsert({
-    where: {
-      brandProcessId_date: {
-        brandProcessId: exceptionTarget.brandProcess.id,
-        date: addDays(nextMonthStart, 2),
-      },
-    },
-    update: { isOperational: true, note: 'One-off extended operations day' },
-    create: {
-      brandProcessId: exceptionTarget.brandProcess.id,
-      date: addDays(nextMonthStart, 2),
-      isOperational: true,
-      note: 'One-off extended operations day',
-    },
-  });
 
   console.log('Seed complete: 30 employees, 5 pods, 20 brands, 4 processes and roster configuration data.');
 }
