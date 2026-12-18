@@ -100,6 +100,7 @@ function StatusBadge({ status }) {
     PENDING: ['Pending', 'badge-amber'],
     APPROVED: ['Approved', 'badge-green'],
     REJECTED: ['Declined', 'badge-neutral'],
+    CANCELLED: ['Cancelled', 'badge-neutral'],
   };
   const [label, className] = values[status] || [status, 'badge-neutral'];
   return <span className={`badge ${className}`}><span className="badge-dot" />{label}</span>;
@@ -155,6 +156,7 @@ export function ManagerWorkspace({ user, onSignOut }) {
   const [leaveForm, setLeaveForm] = useState({ employeeId: '', startDate: '', endDate: '', type: 'PLANNED', reason: '' });
   const [availabilityForm, setAvailabilityForm] = useState({ employeeId: '', date: '', status: 'UNAVAILABLE', note: '' });
   const [showLeaveForm, setShowLeaveForm] = useState(false);
+  const [leaveCancellation, setLeaveCancellation] = useState(null);
   const [showAvailabilityForm, setShowAvailabilityForm] = useState(false);
   const [temporaryCredential, setTemporaryCredential] = useState(null);
   const [configurationForm, setConfigurationForm] = useState('');
@@ -657,6 +659,22 @@ export function ManagerWorkspace({ user, onSignOut }) {
     `Leave request ${status.toLowerCase()}.`,
   );
 
+  const submitLeaveCancellation = (event) => {
+    event.preventDefault();
+    const { leave, message } = leaveCancellation;
+    return runAction(
+      `cancel-leave-${leave.id}`,
+      async () => {
+        await apiRequest(`/leaves/${leave.id}/cancel`, {
+          method: 'PATCH',
+          body: JSON.stringify({ message: message.trim() || null }),
+        });
+        setLeaveCancellation(null);
+      },
+      'Approved leave cancelled and saved rosters revalidated.',
+    );
+  };
+
   const visibleRosters = useMemo(() => rosters.filter((roster) => (
     rosterFilter === 'all' || roster.status === rosterFilter
   )), [rosters, rosterFilter]);
@@ -810,6 +828,7 @@ export function ManagerWorkspace({ user, onSignOut }) {
               onNewLeave={() => setShowLeaveForm(true)}
               onNewAvailability={() => setShowAvailabilityForm(true)}
               onReview={reviewLeave}
+              onCancelApproved={(leave) => setLeaveCancellation({ leave, message: '' })}
             />
           )}
           {activePage === 'configuration' && (
@@ -862,6 +881,36 @@ export function ManagerWorkspace({ user, onSignOut }) {
             <label>Leave type<select value={leaveForm.type} onChange={(event) => setLeaveForm({ ...leaveForm, type: event.target.value })}><option value="PLANNED">Planned</option><option value="SICK">Sick</option><option value="OTHER">Other</option></select></label>
             <label>Note <span className="optional-label">Optional</span><textarea rows="3" maxLength="1000" value={leaveForm.reason} onChange={(event) => setLeaveForm({ ...leaveForm, reason: event.target.value })} /></label>
             <div className="modal-actions"><button type="button" className="button button-quiet" onClick={() => setShowLeaveForm(false)}>Cancel</button><button className="button button-primary" disabled={busyAction === 'leave'}>{busyAction === 'leave' ? 'Submitting…' : 'Submit request'}</button></div>
+          </form>
+        </Modal>
+      )}
+
+      {leaveCancellation && (
+        <Modal title="Cancel approved leave" onClose={() => setLeaveCancellation(null)}>
+          <form className="form-stack" onSubmit={submitLeaveCancellation}>
+            <p>
+              Cancel {fullName(leaveCancellation.leave.employee)}’s approved leave from{' '}
+              {formatShortDate(leaveCancellation.leave.startDate)} to{' '}
+              {formatShortDate(leaveCancellation.leave.endDate)}?
+            </p>
+            <label>
+              Message for employee <span className="optional-label">Optional</span>
+              <textarea
+                rows="3"
+                maxLength="1000"
+                value={leaveCancellation.message}
+                onChange={(event) => setLeaveCancellation({
+                  ...leaveCancellation,
+                  message: event.target.value,
+                })}
+              />
+            </label>
+            <div className="modal-actions">
+              <button type="button" className="button button-quiet" onClick={() => setLeaveCancellation(null)}>Keep leave approved</button>
+              <button className="button button-primary" disabled={busyAction === `cancel-leave-${leaveCancellation.leave.id}`}>
+                {busyAction === `cancel-leave-${leaveCancellation.leave.id}` ? 'Cancelling…' : 'Cancel approved leave'}
+              </button>
+            </div>
           </form>
         </Modal>
       )}
@@ -1413,12 +1462,55 @@ function TeamPage({
   );
 }
 
-function AvailabilityPage({ leaves, allLeaves, filter, onFilter, availability, employees, busyAction, onNewLeave, onNewAvailability, onReview }) {
+function AvailabilityPage({ leaves, allLeaves, filter, onFilter, availability, employees, busyAction, onNewLeave, onNewAvailability, onReview, onCancelApproved }) {
   return (
     <>
       <PageHeading eyebrow="PLAN AROUND REAL LIFE" title="Availability" description="Keep leave and day-to-day availability in sync with roster planning." actions={<><button className="button button-secondary" onClick={onNewAvailability}><Clock3 size={16} /> Set availability</button><button className="button button-primary" onClick={onNewLeave}><Plus size={16} /> Request leave</button></>} />
       <section className="metric-grid"><MetricCard label="Pending approvals" value={allLeaves.filter((leave) => leave.status === 'PENDING').length} change="Waiting for a decision" icon={Clock3} tone="amber" /><MetricCard label="Approved this month" value={allLeaves.filter((leave) => leave.status === 'APPROVED' && new Date(leave.startDate).getUTCMonth() === new Date().getUTCMonth()).length} change="Leave requests" icon={CheckCheck} tone="green" /><MetricCard label="Availability records" value={availability.length} change="One-off schedule exceptions" icon={CalendarDays} tone="blue" /><MetricCard label="Active team members" value={employees.length} change="In the scheduling pool" icon={Users} tone="violet" /></section>
-      <section className="panel leave-panel"><div className="panel-heading directory-heading"><div><h2>Leave requests</h2><p>Track time off and keep the roster accurate</p></div><select className="roster-select" value={filter} onChange={(event) => onFilter(event.target.value)}><option value="PENDING">Pending requests</option><option value="APPROVED">Approved</option><option value="REJECTED">Declined</option><option value="all">All requests</option></select></div><div className="table-scroll"><table><thead><tr><th>TEAM MEMBER</th><th>DATES</th><th>TYPE</th><th>SUBMITTED</th><th>STATUS</th><th>ACTION</th></tr></thead><tbody>{leaves.map((leave) => <tr key={leave.id}><td><div className="employee-cell"><Avatar employee={leave.employee} size="small" /><span><strong>{fullName(leave.employee)}</strong><small>{leave.employee.email}</small></span></div></td><td><strong>{formatShortDate(leave.startDate, { month: 'short', day: 'numeric' })} – {formatShortDate(leave.endDate, { month: 'short', day: 'numeric', year: 'numeric' })}</strong>{leave.reason && <span className="table-subtext">{leave.reason}</span>}</td><td><span className="type-pill">{leave.type.toLowerCase()}</span></td><td>{formatShortDate(leave.createdAt, { month: 'short', day: 'numeric', year: 'numeric' })}</td><td><StatusBadge status={leave.status} /></td><td>{leave.status === 'PENDING' ? <div className="leave-actions"><button className="approve-button" disabled={busyAction === `review-${leave.id}`} aria-label="Approve request" onClick={() => onReview(leave.id, 'APPROVED')}><Check size={15} /></button><button className="decline-button" disabled={busyAction === `review-${leave.id}`} aria-label="Decline request" onClick={() => onReview(leave.id, 'REJECTED')}><X size={15} /></button></div> : <span className="muted-text">Reviewed</span>}</td></tr>)}</tbody></table>{leaves.length === 0 && <EmptyState title="No requests in this view" description="Choose another status or submit a leave request." />}</div></section>
+      <section className="panel leave-panel">
+        <div className="panel-heading directory-heading">
+          <div><h2>Leave requests</h2><p>Track time off and keep the roster accurate</p></div>
+          <select className="roster-select" value={filter} onChange={(event) => onFilter(event.target.value)}>
+            <option value="PENDING">Pending requests</option>
+            <option value="APPROVED">Approved</option>
+            <option value="REJECTED">Declined</option>
+            <option value="CANCELLED">Cancelled</option>
+            <option value="all">All requests</option>
+          </select>
+        </div>
+        <div className="table-scroll">
+          <table>
+            <thead><tr><th>TEAM MEMBER</th><th>DATES</th><th>TYPE</th><th>SUBMITTED</th><th>STATUS</th><th>ACTION</th></tr></thead>
+            <tbody>{leaves.map((leave) => (
+              <tr key={leave.id}>
+                <td><div className="employee-cell"><Avatar employee={leave.employee} size="small" /><span><strong>{fullName(leave.employee)}</strong><small>{leave.employee.email}</small></span></div></td>
+                <td>
+                  <strong>{formatShortDate(leave.startDate, { month: 'short', day: 'numeric' })} – {formatShortDate(leave.endDate, { month: 'short', day: 'numeric', year: 'numeric' })}</strong>
+                  {leave.reason && <span className="table-subtext">{leave.reason}</span>}
+                  {leave.cancellationMessage && <span className="table-subtext">Manager message: {leave.cancellationMessage}</span>}
+                </td>
+                <td><span className="type-pill">{leave.type.toLowerCase()}</span></td>
+                <td>{formatShortDate(leave.createdAt, { month: 'short', day: 'numeric', year: 'numeric' })}</td>
+                <td><StatusBadge status={leave.status} /></td>
+                <td>
+                  {leave.status === 'PENDING' ? (
+                    <div className="leave-actions">
+                      <button className="approve-button" disabled={busyAction === `review-${leave.id}`} aria-label="Approve request" onClick={() => onReview(leave.id, 'APPROVED')}><Check size={15} /></button>
+                      <button className="decline-button" disabled={busyAction === `review-${leave.id}`} aria-label="Decline request" onClick={() => onReview(leave.id, 'REJECTED')}><X size={15} /></button>
+                    </div>
+                  ) : leave.status === 'APPROVED' ? (
+                    <button className="button button-quiet button-small" disabled={busyAction === `cancel-leave-${leave.id}`} onClick={() => onCancelApproved(leave)}>
+                      Cancel approval
+                    </button>
+                  ) : <span className="muted-text">Reviewed</span>}
+                </td>
+              </tr>
+            ))}</tbody>
+          </table>
+          {leaves.length === 0 && <EmptyState title="No requests in this view" description="Choose another status or submit a leave request." />}
+        </div>
+      </section>
+      <section className="panel availability-panel"><div className="panel-heading"><div><h2>Availability exceptions</h2><p>Unavailable days, comp time, and special availability</p></div><button className="button button-secondary button-small" onClick={onNewAvailability}><Plus size={15} /> Add exception</button></div>{availability.length ? <div className="availability-list">{availability.slice(0, 10).map((record) => <div className="availability-row" key={record.id}><Avatar employee={record.employee} size="small" /><div className="availability-copy"><strong>{fullName(record.employee)}</strong><small>{record.note || 'Availability updated'}</small></div><span className={`availability-status availability-${record.status.toLowerCase()}`}>{record.status.replaceAll('_', ' ').toLowerCase()}</span><strong className="availability-date">{formatShortDate(record.date, { month: 'short', day: 'numeric', year: 'numeric' })}</strong></div>)}</div> : <EmptyState title="No exceptions recorded" description="Add a one-off availability change when needed." />}</section>
       <section className="panel availability-panel"><div className="panel-heading"><div><h2>Availability exceptions</h2><p>Unavailable days, comp time, and special availability</p></div><button className="button button-secondary button-small" onClick={onNewAvailability}><Plus size={15} /> Add exception</button></div>{availability.length ? <div className="availability-list">{availability.slice(0, 10).map((record) => <div className="availability-row" key={record.id}><Avatar employee={record.employee} size="small" /><div className="availability-copy"><strong>{fullName(record.employee)}</strong><small>{record.note || 'Availability updated'}</small></div><span className={`availability-status availability-${record.status.toLowerCase()}`}>{record.status.replaceAll('_', ' ').toLowerCase()}</span><strong className="availability-date">{formatShortDate(record.date, { month: 'short', day: 'numeric', year: 'numeric' })}</strong></div>)}</div> : <EmptyState title="No exceptions recorded" description="Add a one-off availability change when needed." />}</section>
     </>
   );

@@ -39,14 +39,24 @@ async function listAvailability(prisma, query) {
 }
 
 async function createAvailability(prisma, data) {
-  return prisma.$transaction(async (tx) => {
-    const record = await tx.employeeAvailability.create({
-      data,
+  const { record, created } = await prisma.$transaction(async (tx) => {
+    const where = {
+      employeeId_date: { employeeId: data.employeeId, date: data.date },
+    };
+    const existing = await tx.employeeAvailability.findUnique({
+      where,
+      select: { id: true },
+    });
+    const availability = await tx.employeeAvailability.upsert({
+      where,
+      create: data,
+      update: { status: data.status, note: data.note },
       include: { employee: true },
     });
-    const revalidatedRosters = await revalidateDateRange(tx, record.date, record.date);
-    return { availability: record, revalidatedRosters };
+    return { record: availability, created: !existing };
   });
+  const revalidatedRosters = await revalidateAvailability(prisma, record.date, record.date);
+  return { availability: record, revalidatedRosters, created };
 }
 
 async function getAvailability(prisma, id) {
@@ -59,7 +69,7 @@ async function getAvailability(prisma, id) {
 }
 
 async function updateAvailability(prisma, id, data) {
-  return prisma.$transaction(async (tx) => {
+  const { record, startDate, endDate } = await prisma.$transaction(async (tx) => {
     const current = await tx.employeeAvailability.findUnique({ where: { id } });
     if (!current) throw new HttpError(404, 'AVAILABILITY_NOT_FOUND', 'Availability record was not found.');
     const record = await tx.employeeAvailability.update({
@@ -69,19 +79,34 @@ async function updateAvailability(prisma, id, data) {
     });
     const startDate = current.date < record.date ? current.date : record.date;
     const endDate = current.date > record.date ? current.date : record.date;
-    const revalidatedRosters = await revalidateDateRange(tx, startDate, endDate);
-    return { availability: record, revalidatedRosters };
+    return { record, startDate, endDate };
   });
+  const revalidatedRosters = await revalidateAvailability(prisma, startDate, endDate);
+  return { availability: record, revalidatedRosters };
 }
 
 async function deleteAvailability(prisma, id) {
-  return prisma.$transaction(async (tx) => {
+  const record = await prisma.$transaction(async (tx) => {
     const current = await tx.employeeAvailability.findUnique({ where: { id } });
     if (!current) throw new HttpError(404, 'AVAILABILITY_NOT_FOUND', 'Availability record was not found.');
-    const record = await tx.employeeAvailability.delete({ where: { id } });
-    const revalidatedRosters = await revalidateDateRange(tx, current.date, current.date);
-    return { availability: record, revalidatedRosters };
+    return tx.employeeAvailability.delete({ where: { id } });
   });
+  const revalidatedRosters = await revalidateAvailability(prisma, record.date, record.date);
+  return { availability: record, revalidatedRosters };
+}
+
+async function revalidateAvailability(prisma, startDate, endDate) {
+  try {
+    return await revalidateDateRange(prisma, startDate, endDate);
+  } catch (error) {
+    throw new HttpError(
+      503,
+      'AVAILABILITY_SAVED_VALIDATION_FAILED',
+      'Availability was saved, but roster validation could not be refreshed. Re-run roster validation before publishing.',
+      undefined,
+      { cause: error },
+    );
+  }
 }
 
 async function listLeaves(prisma, query) {
@@ -140,7 +165,7 @@ async function updatePendingLeave(prisma, id, data) {
 }
 
 async function reviewLeave(prisma, id, status) {
-  return prisma.$transaction(async (tx) => {
+  const leave = await prisma.$transaction(async (tx) => {
     const result = await tx.leaveRequest.updateMany({
       where: { id, status: 'PENDING' },
       data: { status, reviewedAt: new Date() },
@@ -154,11 +179,50 @@ async function reviewLeave(prisma, id, status) {
       where: { id },
       include: { employee: { include: { pod: true } } },
     });
-    const revalidatedRosters = status === 'APPROVED'
-      ? await revalidateDateRange(tx, leave.startDate, leave.endDate)
-      : [];
-    return { leave, revalidatedRosters };
+    return leave;
   });
+  const revalidatedRosters = status === 'APPROVED'
+    ? await revalidateLeaveRosters(prisma, leave, 'approved')
+    : [];
+  return { leave, revalidatedRosters };
+}
+
+async function cancelApprovedLeave(prisma, id, message) {
+  const leave = await prisma.$transaction(async (tx) => {
+    const result = await tx.leaveRequest.updateMany({
+      where: { id, status: 'APPROVED' },
+      data: {
+        status: 'CANCELLED',
+        cancellationMessage: message || null,
+        cancelledAt: new Date(),
+      },
+    });
+    if (result.count === 0) {
+      const current = await tx.leaveRequest.findUnique({ where: { id } });
+      if (!current) throw new HttpError(404, 'LEAVE_NOT_FOUND', 'Leave request was not found.');
+      throw new HttpError(409, 'LEAVE_NOT_APPROVED', 'Only an approved leave request can be cancelled.');
+    }
+    return tx.leaveRequest.findUnique({
+      where: { id },
+      include: { employee: { include: { pod: true } } },
+    });
+  });
+  const revalidatedRosters = await revalidateLeaveRosters(prisma, leave, 'cancelled');
+  return { leave, revalidatedRosters };
+}
+
+async function revalidateLeaveRosters(prisma, leave, action) {
+  try {
+    return await revalidateDateRange(prisma, leave.startDate, leave.endDate);
+  } catch (error) {
+    throw new HttpError(
+      503,
+      'LEAVE_SAVED_VALIDATION_FAILED',
+      `Leave was ${action}, but roster validation could not be refreshed. Re-run roster validation before publishing.`,
+      undefined,
+      { cause: error },
+    );
+  }
 }
 
 async function deletePendingLeave(prisma, id) {
@@ -239,6 +303,7 @@ module.exports = {
   createLeave,
   updatePendingLeave,
   reviewLeave,
+  cancelApprovedLeave,
   deletePendingLeave,
   replaceWeeklyOffs,
   replacePreferences,

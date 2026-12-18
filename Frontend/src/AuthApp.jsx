@@ -13,7 +13,12 @@ function formatDate(value, options = { month: 'short', day: 'numeric', year: 'nu
 }
 
 function statusLabel(status) {
-  return { PENDING: 'Pending', APPROVED: 'Approved', REJECTED: 'Declined' }[status] || status;
+  return {
+    PENDING: 'Pending',
+    APPROVED: 'Approved',
+    REJECTED: 'Declined',
+    CANCELLED: 'Cancelled',
+  }[status] || status;
 }
 
 export default function AuthApp() {
@@ -314,7 +319,11 @@ function EmployeePortal({ user, onSignOut }) {
               <div className="portal-leave-list">
                 {leaves.map((leave) => (
                   <article className="portal-leave" key={leave.id}>
-                    <span><strong>{formatDate(leave.startDate)} – {formatDate(leave.endDate)}</strong><small>{leave.type.toLowerCase()}{leave.reason ? ` · ${leave.reason}` : ''}</small></span>
+                    <span>
+                      <strong>{formatDate(leave.startDate)} – {formatDate(leave.endDate)}</strong>
+                      <small>{leave.type.toLowerCase()}{leave.reason ? ` · ${leave.reason}` : ''}</small>
+                      {leave.cancellationMessage && <small>Manager message: {leave.cancellationMessage}</small>}
+                    </span>
                     <span className={`badge ${leave.status === 'APPROVED' ? 'badge-green' : leave.status === 'PENDING' ? 'badge-amber' : 'badge-neutral'}`}><span className="badge-dot" />{statusLabel(leave.status)}</span>
                   </article>
                 ))}

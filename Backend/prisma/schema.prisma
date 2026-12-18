@@ -46,6 +46,7 @@ enum LeaveStatus {
   PENDING
   APPROVED
   REJECTED
+  CANCELLED
 }
 
 enum RosterStatus {
@@ -258,17 +259,19 @@ model EmployeeAvailability {
 }
 
 model LeaveRequest {
-  id         String      @id @default(cuid())
-  employeeId String
-  startDate  DateTime    @db.Date
-  endDate    DateTime    @db.Date
-  type       LeaveType   @default(PLANNED)
-  status     LeaveStatus @default(PENDING)
-  reason     String?
-  reviewedAt DateTime?
-  employee   Employee    @relation(fields: [employeeId], references: [id], onDelete: Cascade)
-  createdAt  DateTime    @default(now())
-  updatedAt  DateTime    @updatedAt
+  id                  String      @id @default(cuid())
+  employeeId          String
+  startDate           DateTime    @db.Date
+  endDate             DateTime    @db.Date
+  type                LeaveType   @default(PLANNED)
+  status              LeaveStatus @default(PENDING)
+  reason              String?
+  reviewedAt          DateTime?
+  cancellationMessage String?
+  cancelledAt         DateTime?
+  employee            Employee    @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  createdAt           DateTime    @default(now())
+  updatedAt           DateTime    @updatedAt
 
   @@index([employeeId, status, startDate, endDate])
 }

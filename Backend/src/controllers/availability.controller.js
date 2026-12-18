@@ -8,11 +8,10 @@ function createAvailabilityController(prisma) {
       res,
       await availability.listAvailability(prisma, req.validated.query),
     )),
-    createAvailability: asyncHandler(async (req, res) => sendData(
-      res,
-      await availability.createAvailability(prisma, req.validated.body),
-      201,
-    )),
+    createAvailability: asyncHandler(async (req, res) => {
+      const result = await availability.createAvailability(prisma, req.validated.body);
+      return sendData(res, result, result.created ? 201 : 200);
+    }),
     getAvailability: asyncHandler(async (req, res) => sendData(
       res,
       await availability.getAvailability(prisma, req.validated.params.id),
@@ -56,6 +55,14 @@ function createAvailabilityController(prisma) {
         prisma,
         req.validated.params.id,
         req.validated.body.status,
+      ),
+    )),
+    cancelApprovedLeave: asyncHandler(async (req, res) => sendData(
+      res,
+      await availability.cancelApprovedLeave(
+        prisma,
+        req.validated.params.id,
+        req.validated.body.message,
       ),
     )),
     deleteLeave: asyncHandler(async (req, res) => sendData(

@@ -35,7 +35,10 @@ async function revalidateDateRange(prisma, startDate, endDate) {
   });
   const impacts = [];
   for (const roster of rosters) {
-    impacts.push(await validateAndStore(prisma, roster.id));
+    const impact = typeof prisma.$transaction === 'function'
+      ? await prisma.$transaction((tx) => validateAndStore(tx, roster.id))
+      : await validateAndStore(prisma, roster.id);
+    impacts.push(impact);
   }
   return impacts;
 }

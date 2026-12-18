@@ -46,6 +46,11 @@ function createAvailabilityRoutes(prisma) {
     validate({ params: schemas.idParams, body: schemas.leaveReview }),
     controller.reviewLeave,
   );
+  router.patch(
+    '/leaves/:id/cancel',
+    validate({ params: schemas.idParams, body: schemas.leaveCancel }),
+    controller.cancelApprovedLeave,
+  );
   router.delete('/leaves/:id', validate({ params: schemas.idParams }), controller.deleteLeave);
   return router;
 }

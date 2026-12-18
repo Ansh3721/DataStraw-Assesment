@@ -398,6 +398,7 @@ test('approving leave automatically revalidates overlapping stored rosters', asy
     },
   };
   const prisma = { $transaction: (callback) => callback(tx) };
+  prisma.roster = { findMany: async () => [{ id: 'roster-1' }] };
 
   const result = await availabilityService.reviewLeave(prisma, pendingLeave.id, 'APPROVED');
 
@@ -407,6 +408,68 @@ test('approving leave automatically revalidates overlapping stored rosters', asy
   assert.ok(result.revalidatedRosters[0].conflicts.some((conflict) => (
     conflict.type === 'APPROVED_LEAVE'
   )));
+});
+
+test('cancelling approved leave refreshes roster conflicts and restores eligibility', async () => {
+  const employee = makeEmployee('employee-1');
+  const brandProcess = makeBrandProcess('bp-1', 'brand-1', ['employee-1']);
+  const entries = generateSchedule({
+    year: 2026,
+    month: 1,
+    employees: [employee],
+    brandProcesses: [brandProcess],
+    availability: [],
+    leaves: [],
+    holidays: [],
+  }).map((entry, index) => ({ ...entry, id: `entry-${index}` }));
+  const leave = {
+    id: 'leave-1',
+    employeeId: employee.id,
+    status: 'APPROVED',
+    startDate: date(2026, 1, 6),
+    endDate: date(2026, 1, 6),
+  };
+  const context = makeContext({
+    employees: [employee],
+    brandProcesses: [brandProcess],
+    entries,
+  });
+  const tx = {
+    leaveRequest: {
+      updateMany: async ({ data }) => {
+        Object.assign(leave, data);
+        return { count: 1 };
+      },
+      findUnique: async () => ({ ...leave, employee }),
+      findMany: async () => (leave.status === 'APPROVED' ? [leave] : []),
+    },
+    roster: {
+      findUnique: async () => ({ ...context.roster, status: 'DRAFT', entries }),
+    },
+    employee: { findMany: async () => context.employees },
+    brandProcess: { findMany: async () => context.brandProcesses },
+    employeeAvailability: { findMany: async () => [] },
+    publicHoliday: { findMany: async () => [] },
+    rosterConflict: {
+      deleteMany: async () => ({ count: 0 }),
+      createMany: async ({ data }) => ({ count: data.length }),
+    },
+  };
+  const prisma = {
+    $transaction: (callback) => callback(tx),
+    roster: { findMany: async () => [{ id: 'roster-1' }] },
+  };
+
+  const result = await availabilityService.cancelApprovedLeave(
+    prisma,
+    leave.id,
+    'Please coordinate a new date.',
+  );
+
+  assert.equal(result.leave.status, 'CANCELLED');
+  assert.equal(result.leave.cancellationMessage, 'Please coordinate a new date.');
+  assert.equal(result.revalidatedRosters.length, 1);
+  assert.equal(result.revalidatedRosters[0].errorCount, 0);
 });
 
 test('February month boundaries handle leap and common years', () => {

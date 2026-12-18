@@ -193,6 +193,43 @@ test('invalid and reversed leave dates are rejected', async () => {
   assert.equal(response.body.error.code, 'VALIDATION_ERROR');
 });
 
+test('manager can cancel approved leave with an optional employee message', async () => {
+  const leave = {
+    id: 'leave-1',
+    employeeId: 'employee-1',
+    startDate: new Date('2026-12-20T00:00:00.000Z'),
+    endDate: new Date('2026-12-21T00:00:00.000Z'),
+    status: 'APPROVED',
+    reason: null,
+    reviewedAt: new Date('2026-12-10T00:00:00.000Z'),
+  };
+  const tx = {
+    leaveRequest: {
+      updateMany: async ({ where, data }) => {
+        assert.deepEqual(where, { id: 'leave-1', status: 'APPROVED' });
+        Object.assign(leave, data);
+        return { count: 1 };
+      },
+      findUnique: async () => ({ ...leave, employee: { id: 'employee-1' } }),
+    },
+  };
+  const app = createApp({
+    prismaClient: createTestPrisma({
+      $transaction: async (callback) => callback(tx),
+      roster: { findMany: async () => [] },
+    }),
+  });
+
+  const response = await managerRequest(app)
+    .patch('/api/leaves/leave-1/cancel')
+    .send({ message: 'Please coordinate a new date with your lead.' });
+
+  assert.equal(response.status, 200);
+  assert.equal(response.body.data.leave.status, 'CANCELLED');
+  assert.equal(response.body.data.leave.cancellationMessage, 'Please coordinate a new date with your lead.');
+  assert.ok(response.body.data.leave.cancelledAt);
+});
+
 test('brand-process calendar presets resolve Sunday and holiday behavior', async () => {
   let created;
   let rosterQueryCalled = false;

@@ -149,6 +149,9 @@ const employeeScheduleQuery = z.object({
 const leaveReview = z.object({
   status: z.enum(['APPROVED', 'REJECTED']),
 }).strict();
+const leaveCancel = z.object({
+  message: nullableText(1000),
+}).strict();
 const leaveUpdate = nonEmptyUpdate(z.object({
   startDate: dateOnly,
   endDate: dateOnly,
@@ -199,7 +202,7 @@ const availabilityListQuery = z.object({
 const leaveListQuery = z.object({
   ...pagination,
   employeeId: z.string().min(1).optional(),
-  status: z.enum(['PENDING', 'APPROVED', 'REJECTED']).optional(),
+  status: z.enum(['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED']).optional(),
 }).strict();
 const holidayListQuery = z.object({
   ...pagination,
@@ -267,6 +270,7 @@ module.exports = {
   employeeSelfLeaveCreate,
   employeeScheduleQuery,
   leaveReview,
+  leaveCancel,
   leaveUpdate,
   employeeListQuery,
   podListQuery,
