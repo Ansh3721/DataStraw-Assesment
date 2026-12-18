@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CalendarDays, Check, Clock3, LogOut, ShieldCheck } from 'lucide-react';
 import { ManagerWorkspace } from './App.jsx';
 import { ApiError, apiRequest, getData } from './api.js';
 
 function messageFor(error) {
-  return error instanceof ApiError ? error.message : 'Something went wrong. Please try again.';
+  if (!(error instanceof ApiError)) return 'Something went wrong. Please try again.';
+  return error.requestId ? `${error.message} (Reference: ${error.requestId})` : error.message;
 }
 
 function formatDate(value, options = { month: 'short', day: 'numeric', year: 'numeric' }) {
@@ -164,11 +165,13 @@ function ChangePasswordPage({ user, onSubmit, onSignOut }) {
 }
 
 function EmployeePortal({ user, onSignOut }) {
+  const weekdays = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
   const today = new Date();
   const [year, setYear] = useState(today.getFullYear());
   const [month, setMonth] = useState(today.getMonth() + 1);
   const [schedule, setSchedule] = useState([]);
   const [leaves, setLeaves] = useState([]);
+  const [profile, setProfile] = useState(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -184,12 +187,14 @@ function EmployeePortal({ user, onSignOut }) {
     setLoading(true);
     setError('');
     try {
-      const [assignments, ownLeaves] = await Promise.all([
+      const [assignments, ownLeaves, employeeProfile] = await Promise.all([
         getData(`/employee/schedule?year=${year}&month=${month}`),
         getData('/employee/leaves'),
+        getData('/employee/profile'),
       ]);
       setSchedule(assignments);
       setLeaves(ownLeaves);
+      setProfile(employeeProfile);
     } catch (requestError) {
       setError(messageFor(requestError));
     } finally {
@@ -198,6 +203,20 @@ function EmployeePortal({ user, onSignOut }) {
   }, [year, month]);
 
   useEffect(() => { loadPortal(); }, [loadPortal]);
+
+  const profileBrands = useMemo(() => {
+    const brands = new Map();
+    for (const assignment of profile?.assignments || []) {
+      if (!brands.has(assignment.brand.id)) {
+        brands.set(assignment.brand.id, { ...assignment.brand, processes: [] });
+      }
+      const brand = brands.get(assignment.brand.id);
+      if (!brand.processes.some((process) => process.id === assignment.process.id)) {
+        brand.processes.push(assignment.process);
+      }
+    }
+    return [...brands.values()];
+  }, [profile]);
 
   const shiftMonth = (amount) => {
     const next = new Date(Date.UTC(year, month - 1 + amount, 1));
@@ -235,6 +254,29 @@ function EmployeePortal({ user, onSignOut }) {
         <div className="employee-welcome"><span className="eyebrow">YOUR WORKSPACE</span><h1>Hello, {user.employee?.firstName || 'there'}</h1><p>View your published work schedule and manage your leave requests.</p></div>
         {error && <div className="auth-error portal-message" role="alert">{error}</div>}
         {success && <div className="portal-success" role="status"><Check size={16} />{success}</div>}
+        <section className="panel employee-self-profile">
+          <div className="panel-heading"><div><h2>My work profile</h2><p>Your team and assigned work information.</p></div></div>
+          {loading && !profile
+            ? <div className="portal-empty">Loading your profile…</div>
+            : profile && (
+              <div className="self-profile-grid">
+                <div className="self-profile-field"><span>Employee ID</span><strong>{profile.employeeCode}</strong></div>
+                <div className="self-profile-field"><span>Pod assigned</span><strong>{profile.pod?.name || 'No pod assigned'}</strong></div>
+                <div className="self-profile-field"><span>Weekly offs</span><strong>{profile.weeklyOffs.length ? profile.weeklyOffs.map((day) => weekdays[day]).join(', ') : 'Not set'}</strong></div>
+                <div className="self-profile-field self-profile-assignments">
+                  <span>Assigned brands and processes</span>
+                  {profileBrands.length
+                    ? profileBrands.map((brand) => (
+                      <div className="self-profile-brand" key={brand.id}>
+                        <strong>{brand.name}</strong>
+                        <small>{brand.processes.map((process) => process.name).join(', ')}</small>
+                      </div>
+                    ))
+                    : <strong>No brand or process assignments</strong>}
+                </div>
+              </div>
+            )}
+        </section>
         <section className="panel employee-schedule-panel">
           <div className="panel-heading">
             <div><h2>My schedule and tasks</h2><p>Only published work assignments are shown.</p></div>

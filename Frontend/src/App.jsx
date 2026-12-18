@@ -61,7 +61,9 @@ function formatMonth(year, month) {
 }
 
 function formatError(error) {
-  if (error instanceof ApiError) return error.message;
+  if (error instanceof ApiError) {
+    return error.requestId ? `${error.message} (Reference: ${error.requestId})` : error.message;
+  }
   return 'Something went wrong. Please try again.';
 }
 
@@ -571,7 +573,10 @@ export function ManagerWorkspace({ user, onSignOut }) {
 
   const submitConfiguration = async (event) => {
     event.preventDefault();
-    await runAction('configuration', async () => {
+    setBusyAction('configuration');
+    setError('');
+    setSuccess('');
+    try {
       let path;
       let payload;
       if (configurationForm === 'brand') {
@@ -609,16 +614,27 @@ export function ManagerWorkspace({ user, onSignOut }) {
           `${left.brand?.name || ''}${left.process?.name || ''}`.localeCompare(`${right.brand?.name || ''}${right.process?.name || ''}`),
         ));
       } else if (configurationForm === 'assignment') {
-        setTeamAssignments((current) => [...current, response.data.assignment || response.data]);
+        const assignment = response.data.assignment || response.data;
+        setTeamAssignments((current) => [...current, assignment]);
+        setBrandProcesses((current) => current.map((item) => (
+          item.id === assignment.brandProcessId
+            ? { ...item, _count: { ...item._count, assignments: (item._count?.assignments || 0) + 1 } }
+            : item
+        )));
       } else if (configurationForm === 'coverage') {
         setCoverageRequirements((current) => [...current, response.data.coverageRequirement || response.data]);
       }
+      setSuccess(configurationForm === 'assignment'
+        ? 'Team assignment saved. Generate a new roster version to apply it.'
+        : 'Configuration saved. Generate a new roster version to apply changes.');
       setConfigurationForm('');
       setBrandForm({ name: '', description: '' });
       setProcessForm({ name: '', code: '', description: '' });
-    }, configurationForm === 'assignment'
-      ? 'Team assignment saved. Generate a new roster version to apply it.'
-      : 'Configuration saved. Generate a new roster version to apply changes.');
+    } catch (requestError) {
+      setError(formatError(requestError));
+    } finally {
+      setBusyAction('');
+    }
   };
 
   const removeTeamAssignment = (assignment) => {
@@ -1016,7 +1032,7 @@ export function ManagerWorkspace({ user, onSignOut }) {
             {configurationForm === 'assignment' && <>
               <label>Team member<select required value={assignmentForm.employeeId} onChange={(event) => setAssignmentForm({ ...assignmentForm, employeeId: event.target.value })}><option value="">Select a team member</option>{employees.map((employee) => <option key={employee.id} value={employee.id}>{fullName(employee)}</option>)}</select></label>
               <label>Brand · process<select required value={assignmentForm.brandProcessId} onChange={(event) => setAssignmentForm({ ...assignmentForm, brandProcessId: event.target.value })}><option value="">Select a workstream</option>{brandProcesses.map((item) => <option key={item.id} value={item.id}>{item.brand.name} · {item.process.name}</option>)}</select></label>
-              <div className="form-note"><CircleAlert size={15} /> Existing rosters are revalidated, but their assignments do not change. Generate a new roster version after saving.</div>
+              <div className="form-note"><CircleAlert size={15} /> Saved rosters remain unchanged. Generate a new roster version to apply the assignment; validation runs before publishing.</div>
             </>}
             {configurationForm === 'coverage' && <>
               <label>Brand · process<select required value={coverageForm.brandProcessId} onChange={(event) => setCoverageForm({ ...coverageForm, brandProcessId: event.target.value })}><option value="">Select a workstream</option>{brandProcesses.map((item) => <option key={item.id} value={item.id}>{item.brand.name} · {item.process.name}</option>)}</select></label>

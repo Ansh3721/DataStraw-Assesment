@@ -7,12 +7,13 @@ const API_BASE_URL = (import.meta.env.DEV && isLocalDevelopmentHost
   .replace(/\/+$/, '');
 
 export class ApiError extends Error {
-  constructor(message, status, code, details) {
+  constructor(message, status, code, details, requestId) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
     this.code = code;
     this.details = details;
+    this.requestId = requestId;
   }
 }
 
@@ -44,6 +45,7 @@ export async function apiRequest(path, options = {}) {
       response.status,
       apiError?.code,
       apiError?.details,
+      apiError?.requestId,
     );
   }
   return body;

@@ -130,6 +130,48 @@ test('employee schedule access is scoped to the signed-in employee and published
   assert.deepEqual(scheduleWhere.roster, { is: { status: 'PUBLISHED' } });
 });
 
+test('employee profile returns only the signed-in employee ID, pod, assignments, and weekly offs', async () => {
+  let employeeQuery;
+  const prismaClient = createPrisma({
+    userSession: employeeSession(),
+    employee: {
+      findUnique: async (query) => {
+        employeeQuery = query;
+        return {
+          id: employee.id,
+          employeeCode: employee.employeeCode,
+          pod: { id: 'pod-1', name: 'Coastal Pod' },
+          assignments: [{
+            brandProcess: {
+              brand: { id: 'brand-1', name: 'Aster & Oak' },
+              process: { id: 'process-1', name: 'Customer Support' },
+            },
+          }],
+          weeklyOffs: [{ dayOfWeek: 0 }, { dayOfWeek: 3 }],
+        };
+      },
+    },
+  });
+  const app = createApp({ prismaClient });
+
+  const response = await request(app)
+    .get('/api/employee/profile')
+    .set('Cookie', `datastraw_session=${employeeToken}`);
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(employeeQuery.where, { id: employee.id });
+  assert.deepEqual(response.body.data, {
+    id: employee.id,
+    employeeCode: employee.employeeCode,
+    pod: { id: 'pod-1', name: 'Coastal Pod' },
+    assignments: [{
+      brand: { id: 'brand-1', name: 'Aster & Oak' },
+      process: { id: 'process-1', name: 'Customer Support' },
+    }],
+    weeklyOffs: [0, 3],
+  });
+});
+
 test('employees cannot use manager endpoints', async () => {
   const app = createApp({ prismaClient: createPrisma({ userSession: employeeSession() }) });
   const response = await request(app)

@@ -1,5 +1,6 @@
 const HttpError = require('../utils/httpError');
 const { revalidateAll, revalidateDateRange } = require('./rosters.service');
+const skipRevalidation = async () => [];
 
 async function updateWithRevalidation(prisma, key, work, revalidate = revalidateAll) {
   return prisma.$transaction(async (tx) => {
@@ -254,7 +255,7 @@ async function createBrandProcess(prisma, data) {
       data: normalized,
       include: brandProcessInclude,
     });
-  });
+  }, skipRevalidation);
 }
 
 async function updateBrandProcess(prisma, id, data) {
@@ -299,7 +300,7 @@ async function createAssignment(prisma, data) {
         brandProcess: { include: { brand: true, process: true } },
       },
     });
-  });
+  }, skipRevalidation);
 }
 
 async function updateCoverage(prisma, id, data) {
@@ -363,7 +364,7 @@ async function createCoverage(prisma, data) {
       data,
       include: { brandProcess: { include: { brand: true, process: true } } },
     })
-  ));
+  ), skipRevalidation);
 }
 
 async function deleteCoverage(prisma, id) {

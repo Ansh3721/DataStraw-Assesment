@@ -195,6 +195,7 @@ test('invalid and reversed leave dates are rejected', async () => {
 
 test('brand-process calendar presets resolve Sunday and holiday behavior', async () => {
   let created;
+  let rosterQueryCalled = false;
   const tx = {
     brand: { findUnique: async () => ({ id: 'brand-1', isActive: true }) },
     process: { findUnique: async () => ({ id: 'process-1', isActive: true }) },
@@ -204,7 +205,12 @@ test('brand-process calendar presets resolve Sunday and holiday behavior', async
         return data;
       },
     },
-    roster: { findMany: async () => [] },
+    roster: {
+      findMany: async () => {
+        rosterQueryCalled = true;
+        return [];
+      },
+    },
   };
   const app = createApp({
     prismaClient: createTestPrisma({
@@ -222,6 +228,7 @@ test('brand-process calendar presets resolve Sunday and holiday behavior', async
   assert.equal(response.status, 201);
   assert.equal(created.worksOnSunday, true);
   assert.equal(created.worksOnHoliday, false);
+  assert.equal(rosterQueryCalled, false);
 });
 
 test('inconsistent preset calendar switches are rejected', async () => {

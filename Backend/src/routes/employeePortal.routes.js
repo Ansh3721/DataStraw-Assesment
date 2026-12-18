@@ -7,6 +7,7 @@ function createEmployeePortalRoutes(prisma) {
   const router = express.Router();
   const controller = createEmployeePortalController(prisma);
 
+  router.get('/profile', controller.profile);
   router.get('/schedule', validate({ query: schemas.employeeScheduleQuery }), controller.schedule);
   router.get('/leaves', controller.leaves);
   router.post(
